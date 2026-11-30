@@ -59,3 +59,77 @@ def test_missing_telemetry(tmp_path: Path) -> None:
             assert resources.nvidia_gpus() is None
         with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "GPU A\n")):
             assert resources.nvidia_gpus() == ("GPU A",)
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "3892\n")):
+            assert resources.available_gpu_vram() == 3892 * 1024 * 1024
+
+
+def test_coordinator_gpu_offload_and_resident_dedup() -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from evorag.coordinator import Coordinator
+    from evorag.inference_types import ModelInfo
+
+    model = ModelInfo(name="qwen3:4b", digest="d1", size_bytes=2_497_293_931, vram_bytes=0)
+
+    class _FakeProvider:
+        def __init__(self, resident: tuple[ModelInfo, ...] = ()) -> None:
+            self._resident = resident
+
+        async def models(self) -> tuple[ModelInfo, ...]:
+            return (model,)
+
+        async def resident(self) -> tuple[ModelInfo, ...]:
+            return self._resident
+
+        async def show(self, name: str) -> SimpleNamespace:
+            return SimpleNamespace(generation=True, embedding=False)
+
+    settings = Settings()
+
+    async def _check() -> None:
+        # 1) CPU-only (no VRAM): requires 3 GiB + 2.33 GiB + 0.5 GiB + 0.5 GiB ~= 6.33 GiB
+        coord_cpu = Coordinator(
+            settings,
+            _FakeProvider(),  # type: ignore[arg-type]
+            ram_probe=lambda: 4 * GIB,
+            vram_probe=lambda: None,
+        )
+        rep_cpu = await coord_cpu.admission("qwen3:4b")
+        assert rep_cpu["admitted"] is False and rep_cpu["reason"] == "insufficient_memory"
+        assert rep_cpu["required_ram_bytes"] == 6_792_261_227
+
+        # 2) GPU VRAM (3892 MiB free) offloads weights+KV, preserving 3.5 GiB host RAM floor
+        coord_gpu = Coordinator(
+            settings,
+            _FakeProvider(),  # type: ignore[arg-type]
+            ram_probe=lambda: 4 * GIB,
+            vram_probe=lambda: 3892 * 1024 * 1024,
+        )
+        rep_gpu = await coord_gpu.admission("qwen3:4b")
+        assert rep_gpu["admitted"] is True and rep_gpu["reason"] == "admitted"
+        assert rep_gpu["required_ram_bytes"] == int(3.5 * GIB)
+
+        # 3) Different model resident blocks admission
+        other = ModelInfo(name="other:7b", digest="d2", size_bytes=4 * GIB, vram_bytes=0)
+        coord_other = Coordinator(
+            settings,
+            _FakeProvider((other,)),  # type: ignore[arg-type]
+            ram_probe=lambda: 8 * GIB,
+            vram_probe=lambda: 3892 * 1024 * 1024,
+        )
+        rep_other = await coord_other.admission("qwen3:4b")
+        assert rep_other["admitted"] is False and rep_other["reason"] == "model_already_resident"
+
+        # 4) Same model already CPU-resident avoids double-counting its weights
+        same_cpu = ModelInfo(name="qwen3:4b", digest="d1", size_bytes=2_497_293_931, vram_bytes=0)
+        coord_same = Coordinator(
+            settings,
+            _FakeProvider((same_cpu,)),  # type: ignore[arg-type]
+            ram_probe=lambda: 4 * GIB + 100 * 1024 * 1024,
+            vram_probe=lambda: None,
+        )
+        rep_same = await coord_same.admission("qwen3:4b")
+        assert rep_same["admitted"] is True and rep_same["required_ram_bytes"] == 4 * GIB
+
+    asyncio.run(_check())

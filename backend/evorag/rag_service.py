@@ -4,6 +4,7 @@ import asyncio
 import time
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import uuid4
 
 from .admission import admit_answer
@@ -14,8 +15,10 @@ from .conversation import ConversationStore
 from .coordinator import Coordinator
 from .errors import EvoRagError, IngestionError
 from .evidence_consolidation import consolidate_evidence
+from .experiment_store import ExperimentStore
 from .hybrid_retrieval import HybridRetriever, RetrievalMode, RetrieveRequest, RetrieveResponse
-from .inference_types import GenerationRequest, GenerationUsage, ProviderError
+from .inference_types import GenerationRequest, GenerationUsage, Message, ProviderError
+from .intent_router import build_direct_response, classify_intent, resolve_followup_query
 from .multi_query_retrieval import MultiQueryRetriever
 from .prompt_engine import get_template, render_messages
 from .query_planner import AdaptiveQueryPlanner
@@ -28,18 +31,24 @@ from .query_types import (
 from .rag_types import (
     AnswerAdmissionResult,
     CitationValidationResult,
+    ConversationMessage,
     EvidenceCandidate,
+    GroundingType,
+    IntentKind,
     PipelineStageMetrics,
     RAGExecutionTrace,
     RAGRequest,
     RAGResponse,
     RAGStatusReport,
     RAGStreamEvent,
+    ResponseRoute,
     SelectedEvidence,
 )
 from .reflection_engine import ReflectionEngine
 from .reflection_types import ReflectionExecutionTrace, ReflectionOutcome
+from .resources import GIB, available_disk, available_gpu_vram, available_ram, nvidia_gpus
 from .retrieval_cache import RetrievalCache
+from .rsi_store import RSIStore
 from .tracing import TraceStore
 
 PIPELINE_VERSION = "0.8.0"
@@ -60,6 +69,8 @@ class RAGService:
         planner: AdaptiveQueryPlanner | None = None,
         multi_retriever: MultiQueryRetriever | None = None,
         reflection: ReflectionEngine | None = None,
+        rsi_store: RSIStore | None = None,
+        experiment_store: ExperimentStore | None = None,
     ) -> None:
         self.settings = settings
         self.retriever = retriever
@@ -72,6 +83,8 @@ class RAGService:
             settings, retriever, self.retrieval_cache
         )
         self.reflection = reflection or ReflectionEngine(settings, retriever, coordinator)
+        self.rsi_store = rsi_store
+        self.experiment_store = experiment_store
 
     def status(self) -> RAGStatusReport:
         return RAGStatusReport(
@@ -142,6 +155,131 @@ class RAGService:
             if request.conversation_id
             else ()
         )
+        decision = classify_intent(
+            request.question,
+            chat_mode=request.chat_mode,
+            has_history=bool(history),
+        )
+        effective_route: ResponseRoute = decision.route
+        effective_question = request.question
+
+        if effective_route == "direct_conversational":
+            answer = build_direct_response(decision.intent)
+            if request.conversation_id:
+                self.conversations.append_turn(request.conversation_id, request.question, answer)
+            total_ms = (time.perf_counter() - t0) * 1000.0
+            metrics = PipelineStageMetrics(
+                retrieval_ms=0.0, context_ms=0.0, validation_ms=0.0, total_ms=total_ms
+            )
+            admission = AnswerAdmissionResult(
+                accepted=True,
+                status="answered",
+                outcome="accepted",
+                answer=answer,
+            )
+            await self._persist_trace(
+                trace_id=trace_id,
+                req_id=req_id,
+                request=request,
+                template_version=template.version,
+                requested_mode=mode,
+                effective_mode=mode,
+                degraded=False,
+                degradation_reason=None,
+                ret_model=None,
+                ret_digest=None,
+                selected=(),
+                metrics=metrics,
+                est_tokens=0,
+                usage=None,
+                validation=CitationValidationResult(valid=True),
+                admission=admission,
+                resource_rejection=None,
+            )
+            return self._build_response(
+                request,
+                mode,
+                mode,
+                False,
+                None,
+                admission,
+                trace_id,
+                metrics,
+                response_route="direct_conversational",
+                detected_intent=decision.intent,
+                grounding_type="conversational",
+            )
+
+        if effective_route == "system_capability":
+            return await self._handle_system_capability(
+                request=request,
+                intent=decision.intent,
+                trace_id=trace_id,
+                req_id=req_id,
+                mode=mode,
+                template_version=template.version,
+                t0=t0,
+            )
+
+        if effective_route == "conversation_followup":
+            resolved_q, needs_retrieval = resolve_followup_query(
+                request.question,
+                history,
+                chat_mode=request.chat_mode,
+            )
+            if not history:
+                answer = (
+                    "I don't have any previous messages in this conversation to refer to. "
+                    "Please share the topic or question you'd like me to help with."
+                )
+                if request.conversation_id:
+                    self.conversations.append_turn(
+                        request.conversation_id, request.question, answer
+                    )
+                total_ms = (time.perf_counter() - t0) * 1000.0
+                metrics = PipelineStageMetrics(
+                    retrieval_ms=0.0, context_ms=0.0, validation_ms=0.0, total_ms=total_ms
+                )
+                admission = AnswerAdmissionResult(
+                    accepted=False,
+                    status="insufficient_evidence",
+                    outcome="insufficient_evidence",
+                    answer=answer,
+                    limitations=("no_conversation_history",),
+                )
+                return self._build_response(
+                    request,
+                    mode,
+                    mode,
+                    False,
+                    None,
+                    admission,
+                    trace_id,
+                    metrics,
+                    response_route="conversation_followup",
+                    detected_intent=decision.intent,
+                    grounding_type="conversational",
+                )
+            effective_question = resolved_q
+            if needs_retrieval:
+                request = request.model_copy(update={"question": resolved_q})
+            else:
+                effective_route = "general_conversation"
+
+        if effective_route == "general_conversation":
+            return await self._handle_general_conversation(
+                request=request,
+                original_question=effective_question,
+                history=history,
+                trace_id=trace_id,
+                req_id=req_id,
+                mode=mode,
+                template_version=template.version,
+                t0=t0,
+                response_route=decision.route,
+                detected_intent=decision.intent,
+            )
+
         strategy_mode: StrategyMode = (
             request.strategy or self.settings.adaptive_rag.default_strategy
         )
@@ -445,6 +583,313 @@ class RAGService:
             plan=plan,
             coverage=coverage,
             reflection_summary=reflection_summary,
+            response_route=effective_route,
+            detected_intent=decision.intent,
+            grounding_type="document_grounded" if admission.citations else "none",
+        )
+
+    async def _handle_system_capability(
+        self,
+        *,
+        request: RAGRequest,
+        intent: IntentKind,
+        trace_id: str,
+        req_id: str,
+        mode: RetrievalMode,
+        template_version: str,
+        t0: float,
+    ) -> RAGResponse:
+        if intent == "DOCUMENT_INVENTORY":
+            repo = self.retriever.sparse.index.repository
+            docs = await asyncio.to_thread(repo.documents, 50, 0)
+            if not docs:
+                answer = (
+                    "No documents have been uploaded to the knowledge base yet. "
+                    "Upload a supported file (.txt, .md, .csv, .json) in Document Management "
+                    "to get started."
+                )
+            else:
+                emb_stats = self.retriever.dense.embeddings.stats()
+                lines = [f"Available documents ({len(docs)}):"]
+                total_chunks = 0
+                for doc in docs:
+                    doc_versions = await asyncio.to_thread(repo.versions, doc.document_id, 1, 0)
+                    chunk_count = doc_versions[0].chunk_count if doc_versions else 0
+                    total_chunks += chunk_count
+                    lines.append(
+                        f"- {doc.source} (`{doc.document_id}`, rev v{doc.latest_version}, "
+                        f"{chunk_count} chunks)"
+                    )
+                lines.append(
+                    f"Total stored chunks: {total_chunks}. Embedding stats: "
+                    f"{emb_stats} (model: `{self.settings.runtime.embedding_model}`)."
+                )
+                answer = "\n".join(lines)
+        elif intent == "MODEL_STATUS":
+            try:
+                installed = await self.coordinator.provider.models()
+                resident = await self.coordinator.provider.resident()
+                if not installed:
+                    answer = "Ollama is reachable, but no models are currently installed."
+                else:
+                    res_names = {m.name for m in resident}
+                    lines = [f"Installed Ollama models ({len(installed)}):"]
+                    for m in installed:
+                        gb = m.size_bytes / GIB
+                        state = "resident" if m.name in res_names else "on-disk"
+                        lines.append(f"- `{m.name}` ({gb:.2f} GiB, {state})")
+                    answer = "\n".join(lines)
+            except ProviderError as exc:
+                answer = f"Unable to query Ollama model inventory ({exc.code})."
+        elif intent == "SYSTEM_RESOURCES":
+            ram = available_ram()
+            disk = available_disk(self.settings.storage.database_path.parent)
+            vram = available_gpu_vram()
+            gpus = nvidia_gpus()
+            ram_str = f"{ram / GIB:.2f} GiB" if ram is not None else "unavailable"
+            disk_str = f"{disk / GIB:.2f} GiB" if disk is not None else "unavailable"
+            vram_str = f"{vram / (1024**2):.0f} MiB free" if vram is not None else "unavailable"
+            gpu_str = ", ".join(gpus) if gpus else "none detected"
+            answer = (
+                f"System resources: free RAM {ram_str} "
+                f"(admission floor {self.settings.resources.minimum_free_ram_gb:.1f} GiB), "
+                f"free disk {disk_str}, GPU {gpu_str} (VRAM {vram_str})."
+            )
+        elif intent == "RSI_STATUS":
+            rsi_versions = (
+                await asyncio.to_thread(self.rsi_store.list_versions)
+                if self.rsi_store is not None
+                else ()
+            )
+            cycles = (
+                await asyncio.to_thread(self.rsi_store.count_cycles)
+                if self.rsi_store is not None
+                else 0
+            )
+            active_ver = next((v.version_id for v in rsi_versions if v.active), "baseline")
+            answer = (
+                f"RSI status: enabled={self.settings.rsi.enabled}, active_version=`{active_ver}`, "
+                f"cycles_completed={cycles}, "
+                f"automatic_promotion={self.settings.rsi.automatic_promotion}."
+            )
+        elif intent == "EVALUATION_HISTORY":
+            answer = (
+                f"Evaluation status: enabled={self.settings.evaluation.enabled}, "
+                f"experiments_enabled={self.settings.experiments.enabled}, "
+                f"max_cases_per_run={self.settings.evaluation.max_cases_per_run}."
+            )
+        else:
+            answer = (
+                "Configuration status: "
+                f"generation_model=`{self.settings.runtime.generation_model}`, "
+                f"embedding_model=`{self.settings.runtime.embedding_model}`, "
+                f"default_retrieval_mode=`{self.settings.rag.default_retrieval_mode}`, "
+                f"default_strategy=`{self.settings.adaptive_rag.default_strategy}`, "
+                f"reflection_mode=`{self.settings.reflection.mode}`, "
+                f"minimum_free_ram_gb={self.settings.resources.minimum_free_ram_gb:.1f}."
+            )
+
+        if request.conversation_id:
+            self.conversations.append_turn(request.conversation_id, request.question, answer)
+        total_ms = (time.perf_counter() - t0) * 1000.0
+        metrics = PipelineStageMetrics(
+            retrieval_ms=0.0, context_ms=0.0, validation_ms=0.0, total_ms=total_ms
+        )
+        admission = AnswerAdmissionResult(
+            accepted=True,
+            status="answered",
+            outcome="accepted",
+            answer=answer,
+        )
+        await self._persist_trace(
+            trace_id=trace_id,
+            req_id=req_id,
+            request=request,
+            template_version=template_version,
+            requested_mode=mode,
+            effective_mode=mode,
+            degraded=False,
+            degradation_reason=None,
+            ret_model=None,
+            ret_digest=None,
+            selected=(),
+            metrics=metrics,
+            est_tokens=0,
+            usage=None,
+            validation=CitationValidationResult(valid=True),
+            admission=admission,
+            resource_rejection=None,
+        )
+        return self._build_response(
+            request,
+            mode,
+            mode,
+            False,
+            None,
+            admission,
+            trace_id,
+            metrics,
+            response_route="system_capability",
+            detected_intent=intent,
+            grounding_type="system_info",
+        )
+
+    async def _handle_general_conversation(
+        self,
+        *,
+        request: RAGRequest,
+        original_question: str,
+        history: tuple[ConversationMessage, ...],
+        trace_id: str,
+        req_id: str,
+        mode: RetrievalMode,
+        template_version: str,
+        t0: float,
+        response_route: ResponseRoute,
+        detected_intent: IntentKind,
+    ) -> RAGResponse:
+        if not self.settings.rag.allow_general_conversation:
+            answer = (
+                "EvoRAG is currently operating in knowledge-base-only mode "
+                "(general conversation is disabled). Please ask a question about your documents."
+            )
+            metrics = PipelineStageMetrics(
+                retrieval_ms=0.0,
+                context_ms=0.0,
+                validation_ms=0.0,
+                total_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+            admission = AnswerAdmissionResult(
+                accepted=False,
+                status="insufficient_evidence",
+                outcome="insufficient_evidence",
+                answer=answer,
+                limitations=("general_conversation_disabled",),
+            )
+            return self._build_response(
+                request,
+                mode,
+                mode,
+                False,
+                None,
+                admission,
+                trace_id,
+                metrics,
+                response_route=response_route,
+                detected_intent=detected_intent,
+                grounding_type="conversational",
+            )
+
+        gen_model = self.settings.runtime.generation_model
+        msgs = [
+            Message(
+                role="system",
+                content=(
+                    "You are EvoRAG in general conversation mode. Answer clearly and concisely "
+                    "using general knowledge, and do not invent document citations."
+                ),
+            ),
+            *[Message(role=m.role, content=m.content) for m in history[-4:]],
+            Message(role="user", content=original_question),
+        ]
+        g_start = time.perf_counter()
+        usage: GenerationUsage | None = None
+        gen_error: str | None = None
+        answer = ""
+        try:
+            async with self.coordinator.reserve(gen_model, "generation"):
+                resp = await self.coordinator.provider.generate(
+                    GenerationRequest(
+                        messages=tuple(msgs),
+                        temperature=self.settings.runtime.temperature,
+                        context_window=self.settings.runtime.context_window,
+                        max_output_tokens=self.settings.runtime.max_output_tokens,
+                    )
+                )
+            answer = resp.content.strip()
+            usage = resp.usage
+        except (ProviderError, EvoRagError) as exc:
+            gen_error = getattr(exc, "code", str(exc))
+
+        gen_ms = (time.perf_counter() - g_start) * 1000.0
+        total_ms = (time.perf_counter() - t0) * 1000.0
+        metrics = PipelineStageMetrics(
+            retrieval_ms=0.0,
+            context_ms=0.0,
+            generation_ms=gen_ms,
+            validation_ms=0.0,
+            total_ms=total_ms,
+        )
+        if gen_error is not None or not answer:
+            outcome: Literal["resource_unavailable", "generation_failed"] = (
+                "resource_unavailable"
+                if gen_error
+                in {
+                    "insufficient_memory",
+                    "model_not_installed",
+                    "model_already_resident",
+                    "inference_busy",
+                    "inference_queue_full",
+                    "provider_unavailable",
+                }
+                else "generation_failed"
+            )
+            admission = AnswerAdmissionResult(
+                accepted=False,
+                status="insufficient_evidence",
+                outcome=outcome,
+                answer=(
+                    "Unable to generate a general-conversation response "
+                    f"({gen_error or 'empty_output'})."
+                ),
+                limitations=(gen_error or "empty_output",),
+            )
+            grounding: GroundingType = "none"
+        else:
+            if request.conversation_id:
+                self.conversations.append_turn(request.conversation_id, original_question, answer)
+            admission = AnswerAdmissionResult(
+                accepted=True,
+                status="answered",
+                outcome="accepted",
+                answer=answer,
+                limitations=(
+                    "General knowledge response: not grounded in your uploaded documents.",
+                ),
+            )
+            grounding = "general_knowledge"
+
+        await self._persist_trace(
+            trace_id=trace_id,
+            req_id=req_id,
+            request=request,
+            template_version=template_version,
+            requested_mode=mode,
+            effective_mode=mode,
+            degraded=False,
+            degradation_reason=None,
+            ret_model=None,
+            ret_digest=None,
+            selected=(),
+            metrics=metrics,
+            est_tokens=sum(estimate_tokens(m.content) for m in msgs),
+            usage=usage,
+            validation=CitationValidationResult(valid=True),
+            admission=admission,
+            resource_rejection=gen_error if admission.outcome == "resource_unavailable" else None,
+        )
+        return self._build_response(
+            request,
+            mode,
+            mode,
+            False,
+            None,
+            admission,
+            trace_id,
+            metrics,
+            response_route=response_route,
+            detected_intent=detected_intent,
+            grounding_type=grounding,
         )
 
     async def _persist_trace(
@@ -511,6 +956,9 @@ class RAGService:
         plan: RetrievalPlan | None = None,
         coverage: EvidenceCoverage | None = None,
         reflection_summary: ReflectionOutcome | None = None,
+        response_route: ResponseRoute = "knowledge_rag",
+        detected_intent: IntentKind | None = None,
+        grounding_type: GroundingType = "document_grounded",
     ) -> RAGResponse:
         limitations = admission.limitations
         if coverage is not None and coverage.warnings:
@@ -531,10 +979,37 @@ class RAGService:
             query_plan=plan if request.include_query_plan else None,
             retrieval_diagnostics=coverage if request.include_retrieval_diagnostics else None,
             reflection_summary=reflection_summary if request.include_reflection_summary else None,
+            response_route=response_route,
+            detected_intent=detected_intent,
+            grounding_type=grounding_type,
         )
 
     async def stream_query(self, request: RAGRequest) -> AsyncGenerator[RAGStreamEvent, None]:
         """Emit stage progress events and validate the full answer before completing."""
+        history = (
+            self.conversations.get(request.conversation_id).messages
+            if request.conversation_id
+            else ()
+        )
+        decision = classify_intent(
+            request.question,
+            chat_mode=request.chat_mode,
+            has_history=bool(history),
+        )
+        if decision.route in {"direct_conversational", "system_capability"}:
+            try:
+                response = await self.query(request)
+            except (ProviderError, IngestionError) as exc:
+                yield RAGStreamEvent(event="failed", error=exc.code)
+                return
+            yield RAGStreamEvent(
+                event="completed",
+                trace_id=response.trace_id,
+                detail=decision.intent,
+                response=response,
+            )
+            return
+
         yield RAGStreamEvent(event="retrieval_started")
         try:
             response = await self.query(request)

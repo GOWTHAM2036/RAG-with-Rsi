@@ -61,6 +61,42 @@ CorrectionActionKind = Literal[
 ]
 
 RAGStatus = Literal["answered", "partially_answered", "insufficient_evidence"]
+ChatMode = Literal["auto", "knowledge_base", "general_chat"]
+ResponseRoute = Literal[
+    "direct_conversational",
+    "system_capability",
+    "general_conversation",
+    "knowledge_rag",
+    "conversation_followup",
+]
+GroundingType = Literal[
+    "conversational",
+    "system_info",
+    "general_knowledge",
+    "document_grounded",
+    "demonstration",
+    "recorded_replay",
+    "none",
+]
+IntentKind = Literal[
+    "GREETING",
+    "FAREWELL",
+    "GRATITUDE",
+    "IDENTITY",
+    "HELP",
+    "DOCUMENT_INVENTORY",
+    "MODEL_STATUS",
+    "SYSTEM_RESOURCES",
+    "CONFIGURATION_STATUS",
+    "RSI_STATUS",
+    "EVALUATION_HISTORY",
+    "GENERAL_CONVERSATION",
+    "KNOWLEDGE_QUERY",
+    "DOCUMENT_COMPARISON",
+    "DOCUMENT_SUMMARIZATION",
+    "CONVERSATIONAL_FOLLOWUP",
+    "UNKNOWN",
+]
 AdmissionOutcome = Literal[
     "accepted",
     "partially_accepted",
@@ -99,6 +135,7 @@ class RAGRequest(Contract):
     reflection_enabled: bool | None = None
     reflection_mode: ReflectionMode | None = None
     include_reflection_summary: bool = False
+    chat_mode: ChatMode = "auto"
 
 
 class SelectedEvidence(Contract):
@@ -291,6 +328,9 @@ class RAGResponse(Contract):
     query_plan: RetrievalPlan | None = None
     retrieval_diagnostics: EvidenceCoverage | None = None
     reflection_summary: ReflectionOutcome | None = None
+    response_route: ResponseRoute = "knowledge_rag"
+    detected_intent: IntentKind | None = None
+    grounding_type: GroundingType = "document_grounded"
 
 
 class RAGStreamEvent(Contract):

@@ -15,7 +15,7 @@ from .inference_types import (
     ProviderError,
     TextGenerator,
 )
-from .resources import GIB, available_ram
+from .resources import GIB, available_gpu_vram, available_ram
 
 
 class Runtime(ModelDiscovery, TextGenerator, Protocol):
@@ -28,10 +28,12 @@ class Coordinator:
         settings: Settings,
         provider: Runtime,
         ram_probe: Callable[[], int | None] = available_ram,
+        vram_probe: Callable[[], int | None] = available_gpu_vram,
     ) -> None:
         self.settings = settings
         self.provider = provider
         self.ram_probe = ram_probe
+        self.vram_probe = vram_probe
         self.lock = asyncio.Lock()
         self.waiting = 0
 
@@ -43,16 +45,30 @@ class Coordinator:
         required = None
         reason = "model_not_installed"
         if model is not None:
-            # Conservative CPU-fallback estimate: weights, scratch, context and OS headroom.
-            required = (
-                int(max(3, self.settings.resources.minimum_free_ram_gb) * GIB)
-                + model.size_bytes
-                + GIB // 2
-                + self.settings.runtime.context_window * 131072
+            floor_bytes = int(max(3, self.settings.resources.minimum_free_ram_gb) * GIB)
+            scratch_bytes = GIB // 2
+            kv_bytes = self.settings.runtime.context_window * 131072
+            resident_rows = await self.provider.resident()
+            same_resident = next((r for r in resident_rows if r.name == tag), None)
+            other_resident = [r for r in resident_rows if r.name != tag]
+
+            # Avoid double-counting CPU RAM already occupied by the same resident model.
+            already_in_cpu = (
+                max(0, same_resident.size_bytes - (same_resident.vram_bytes or 0))
+                if same_resident is not None
+                else 0
             )
+            cpu_weights_and_kv = max(0, model.size_bytes - already_in_cpu) + kv_bytes
+
+            # Account for GPU VRAM offloading while preserving 256 MiB VRAM headroom.
+            free_vram = self.vram_probe()
+            offloadable_vram = max(0, free_vram - 256 * 1024 * 1024) if free_vram is not None else 0
+            offloaded = min(cpu_weights_and_kv, offloadable_vram)
+            required = floor_bytes + scratch_bytes + (cpu_weights_and_kv - offloaded)
+
             if model.size_bytes <= 0 or available is None or available < required:
                 reason = "insufficient_memory"
-            elif await self.provider.resident():
+            elif other_resident:
                 reason = "model_already_resident"
             else:
                 reason = "admitted"

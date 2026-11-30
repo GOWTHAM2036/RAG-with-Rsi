@@ -203,6 +203,22 @@ export interface CitationReference {
   excerpt: string;
 }
 
+export type ChatMode = "auto" | "knowledge_base" | "general_chat";
+export type ResponseRoute =
+  | "direct_conversational"
+  | "system_capability"
+  | "general_conversation"
+  | "knowledge_rag"
+  | "conversation_followup";
+export type GroundingType =
+  | "conversational"
+  | "system_info"
+  | "general_knowledge"
+  | "document_grounded"
+  | "demonstration"
+  | "recorded_replay"
+  | "none";
+
 export interface RAGRequest {
   question: string;
   retrieval_mode: "hybrid" | "sparse" | "dense";
@@ -219,6 +235,7 @@ export interface RAGRequest {
   reflection_enabled: boolean;
   reflection_mode?: "off" | "deterministic" | "semantic";
   include_reflection_summary?: boolean;
+  chat_mode?: ChatMode;
 }
 
 export interface RAGResponse {
@@ -237,6 +254,9 @@ export interface RAGResponse {
   query_plan?: Record<string, unknown> | null;
   retrieval_diagnostics?: Record<string, unknown> | null;
   reflection_summary?: Record<string, unknown> | null;
+  response_route?: ResponseRoute;
+  detected_intent?: string | null;
+  grounding_type?: GroundingType;
 }
 
 export interface RAGStreamEvent {

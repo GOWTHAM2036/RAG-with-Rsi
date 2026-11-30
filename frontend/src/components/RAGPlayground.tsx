@@ -14,7 +14,13 @@ import {
   Trash2,
   Workflow,
 } from "lucide-react";
-import { ApiError, api } from "../api";
+import {
+  ApiError,
+  api,
+  classifyDemoConversationalIntent,
+  createUnsupportedDemoResponse,
+  isDemoTopicSupported,
+} from "../api";
 import { DEMO_CONVERSATIONS, DEMO_DOCUMENTS } from "../data/demoCorpus";
 import type {
   CitationReference,
@@ -185,6 +191,62 @@ export function RAGPlayground({
     setLoading(true);
 
     if (isDemo) {
+      const conv = classifyDemoConversationalIntent(q);
+      if (conv) {
+        const convResponse: RAGResponse = {
+          answer: conv.answer,
+          status: "answered",
+          admission_outcome: "accepted",
+          citations: [],
+          limitations: [],
+          retrieval_mode: retrievalMode,
+          effective_retrieval_mode: retrievalMode,
+          degraded: false,
+          degradation_reason: null,
+          trace_id: `demo-conv-${Date.now()}`,
+          strategy_mode: strategy,
+          response_route: "direct_conversational",
+          detected_intent: conv.intent,
+          grounding_type: "conversational",
+        };
+        const assistantMsg: ConversationMessage = {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          content: convResponse.answer,
+          timestamp: new Date().toISOString(),
+          isDemo: false,
+          response: convResponse,
+        };
+        setThreads((prev) =>
+          prev.map((t) =>
+            t.id === targetThreadId ? { ...t, messages: [...t.messages, assistantMsg] } : t
+          )
+        );
+        setSelectedCitation(null);
+        setLoading(false);
+        return;
+      }
+
+      if (!isDemoTopicSupported(q)) {
+        const unsupported = createUnsupportedDemoResponse(q, retrievalMode, strategy);
+        const assistantMsg: ConversationMessage = {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          content: unsupported.answer,
+          timestamp: new Date().toISOString(),
+          isDemo: true,
+          response: unsupported,
+        };
+        setThreads((prev) =>
+          prev.map((t) =>
+            t.id === targetThreadId ? { ...t, messages: [...t.messages, assistantMsg] } : t
+          )
+        );
+        setSelectedCitation(null);
+        setLoading(false);
+        return;
+      }
+
       const demoResponse: RAGResponse = {
         answer: `**[DEMO RESPONSE]** Simulated ${retrievalMode}/${strategy} answer for "${q}".\n\nEvoRag enforces bounded 4096-token context allocation [1] and strict citation provenance [2].`,
         status: "answered",

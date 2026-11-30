@@ -1,5 +1,22 @@
 # Changelog
 
+## Phase 12.2 · Conversational Intent Router, Live/Demo Isolation & GPU-Aware Admission
+
+- **Capability Routing & Recorded-Fallback Elimination (`backend/evorag/intent_router.py`, `rag_service.py`, `main.py`, `frontend/src/api.ts`, `App.tsx`, `CommandCenter.tsx`, `StreamingMessage.tsx`)**:
+  - Removed keyword-similarity matching (`findMatchingDemoRun`) that caused `"What are documents available"` in Recorded Demo mode to return the unrelated 3 GiB RAM prerecorded run; recorded runs now replay only on explicit user selection (`Recorded replay` provenance).
+  - Extended `intent_router.py` and `RAGService` with CPU-only capability routing (`DOCUMENT_INVENTORY`, `MODEL_STATUS`, `SYSTEM_RESOURCES`, `CONFIGURATION_STATUS`, `RSI_STATUS`, `EVALUATION_HISTORY`) wired directly to `Repository`, `Ollama.models/resident`, `resources.py`, and `RSIStore` without invoking an LLM.
+  - Added explicit `Live` / `Demo` execution mode switching in `App.tsx`, provenance badges (`Conversational`, `System information`, `Knowledge-base grounded`, `General model response`, `Demonstration data`, `Recorded replay`), and `<StreamingMessage />` fluid-ink token reveal with neon caret.
+- **GPU VRAM-Aware Resource Admission (`backend/evorag/resources.py`, `coordinator.py`, `tests/unit/test_resources.py`)**: Added `available_gpu_vram()` via `nvidia-smi` and deduplicated same-model CPU residency in `Coordinator._inspect`, reducing `qwen3:4b` host RAM requirement from `6.33 GiB` to `3.50 GiB` (`3,758,096,384` B) while strictly preserving the `3.0 GiB` OS floor (`3,720,024,064` B available -> `insufficient_memory`).
+- **Verification**: Added `backend/tests/integration/test_intent_router.py` (4 offline tests) and frontend regression tests in `App.test.tsx` (9/9 passing); verified live browser flow (`Hi`, `Who are you?`, `What can you do?`, `Explain SQLite WAL using my documents.`, `Thank you.`) against FastAPI `/api/v1/rag/query/stream`.
+
+## Phase 12.1 · Complete System Integration and Live Verification
+
+Completed Phase 12.1 system integration, coverage hardening, live hardware/runtime verification, and full-stack checks:
+- **Backend Coverage Hardening (`test_reflection_engine.py`, `test_rsi_engine.py`)**: Raised branch-inclusive coverage on `reflection_engine.py` (`96%`), `rsi_engine.py` (`92%`), and `rsi_optimizer.py` (`94%`), covering zero-cycle early exits, partial-answer short-circuits, regeneration provider/parse errors, seeded random/local-refinement candidate generation, governance rejections, inconclusive cycles, and 2-cycle recursive refinement.
+- **Hardware & Live Model Admission**: Verified `15.65 GiB` total RAM (`~2.21–2.45 GiB` free during check), `NVIDIA GeForce RTX 3050 A Laptop GPU` (`4094 MiB` total / `3892 MiB` free), and live Ollama (`127.0.0.1:11550`) with `qwen3:4b` installed (`generation: true`) and `qwen3-embedding:0.6b` absent. `Coordinator.admission('qwen3:4b')` properly returned `admitted = False` (`reason = 'insufficient_memory'`, `2,629,083,136` < `6,792,261,227` bytes) while preserving the 3 GiB safety floor; `qwen3-embedding:0.6b` returned `model_not_installed` without unauthorized download.
+- **Live End-to-End & Benchmarks**: Verified live Uvicorn (`127.0.0.1:8000`) `/health`, `/ready`, `/api/v1/documents` (`503` below 3 GiB RAM floor), `/api/v1/retrieve` (graceful `sparse` fallback on missing embedding model), `/api/v1/graph/provenance`, and `/api/v1/rag/query` (`insufficient_evidence` abstention), plus `evaluation_benchmark.py` (54 cases/run) and `rsi_benchmark.py` (30 scenarios).
+- **Frontend**: Refined accessible deep-teal/stone theme (`#FAFAF8` / `#0F766E`), Framer Motion navigation/view/RSI transitions, and `#050505` Knowledge Explorer obsidian graph (`tsc --noEmit`, `vitest run` 8/8, `vite build` clean).
+
 ## Frontend UI · Organic Intelligence — Forest Glass UI
 
 Refined the EvoRAG Neural Intelligence Console into the **Organic Intelligence — Forest Glass UI** design system:

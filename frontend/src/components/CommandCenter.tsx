@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
@@ -12,7 +12,6 @@ import {
   Copy,
   FileText,
   PanelRightClose,
-  SlidersHorizontal,
   Sparkles,
   Square,
   ThumbsDown,
@@ -21,11 +20,13 @@ import {
 import {
   DEMO_DATASET,
   api,
-  findMatchingDemoRun,
+  handleDemoCapabilityQuery,
   streamDemoRun,
 } from "../api";
+import { StreamingMessage } from "./StreamingMessage";
 import type {
   AppearanceSettings,
+  ChatMode,
   ConversationMessage,
   ConversationThread,
   DemoRecordedRun,
@@ -36,53 +37,131 @@ import type {
   RAGStreamEvent,
 } from "../types";
 
-function renderAnswerWithInlineCodeAndCitations(
-  text: string,
-  highlightedCitation: number | null,
-  onSelectCitation: (citationNumber: number) => void
-) {
-  const parts = text.split(/(\[\d+\]|`[^`]+`)/g);
-  return parts.map((part, idx) => {
-    const citMatch = part.match(/^\[(\d+)\]$/);
-    if (citMatch) {
-      const num = Number(citMatch[1]);
-      const isActive = highlightedCitation === num;
-      return (
-        <button
-          key={idx}
-          type="button"
-          onClick={() => onSelectCitation(num)}
-          title={`Inspect source [${num}]`}
-          className="mx-0.5 inline-flex items-center rounded-[5px] px-1.5 py-0.5 font-mono text-[11px] font-medium align-baseline transition-colors"
-          style={{
-            backgroundColor: isActive ? "var(--primary)" : "var(--surface-secondary)",
-            color: isActive ? "var(--primary-fg)" : "var(--text-secondary)",
-          }}
-        >
-          [{num}]
-        </button>
-      );
-    }
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      return (
-        <code
-          key={idx}
-          className="mx-0.5 rounded-[5px] px-1.5 py-0.5 font-mono text-[13px]"
-          style={{
-            backgroundColor: "var(--surface-secondary)",
-            color: "var(--text-primary)",
-          }}
-        >
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    return <Fragment key={idx}>{part}</Fragment>;
-  });
+interface GlassSelectOption<T extends string> {
+  value: T;
+  label: string;
+}
+
+function GlassSelectPill<T extends string>({
+  label,
+  value,
+  options,
+  isLight,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: readonly GlassSelectOption<T>[];
+  isLight: boolean;
+  onChange: (next: T) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  const activeOption = options.find((o) => o.value === value) ?? options[0];
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`${label}: ${activeOption.label}`}
+        onClick={() => setOpen((v) => !v)}
+        className={
+          isLight
+            ? "bg-neutral-100 hover:bg-neutral-200/80 border border-neutral-200 text-neutral-700 text-xs px-2.5 py-1 rounded-full flex items-center gap-1.5 transition-colors"
+            : "bg-neutral-800/60 hover:bg-neutral-800/90 border border-white/10 hover:border-emerald-500/30 px-3 py-1.5 rounded-full text-xs text-neutral-200 flex items-center gap-2 transition-all"
+        }
+      >
+        <span className={isLight ? "text-neutral-500" : "text-neutral-400"}>{label}:</span>
+        <span className={isLight ? "font-medium text-neutral-800" : "font-medium text-neutral-100"}>
+          {activeOption.label}
+        </span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 transition-transform duration-200 ${
+            isLight ? "text-neutral-500" : "text-neutral-400"
+          } ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="listbox"
+            aria-label={label}
+            initial={{ opacity: 0, scale: 0.95, y: 6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 6 }}
+            transition={{ duration: 0.15, ease: "easeOut" }}
+            className={`absolute bottom-full left-0 mb-2 min-w-[180px] rounded-xl p-1.5 z-50 backdrop-blur-xl ${
+              isLight
+                ? "bg-white/95 border border-neutral-200 shadow-xl"
+                : "bg-[#0c120f]/95 border border-white/10 shadow-2xl"
+            }`}
+          >
+            {options.map((opt) => {
+              const selected = opt.value === value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 cursor-pointer text-xs transition-colors ${
+                    isLight
+                      ? selected
+                        ? "bg-emerald-50 text-emerald-700 font-medium"
+                        : "text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900"
+                      : selected
+                      ? "bg-emerald-500/15 text-emerald-300 font-medium"
+                      : "text-neutral-200 hover:bg-emerald-500/15 hover:text-emerald-300"
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  {selected && (
+                    <Check
+                      className={`h-3.5 w-3.5 ${
+                        isLight ? "text-emerald-600" : "text-emerald-400"
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
 }
 
 export function CommandCenter({
   backendOnline,
+  workspaceMode: propWorkspaceMode,
+  colorTheme = "light",
   rsiStatus,
   readyStatus,
   demoRuns = DEMO_DATASET.runs,
@@ -99,6 +178,8 @@ export function CommandCenter({
   onInspect,
 }: {
   backendOnline: boolean;
+  workspaceMode?: "live" | "demo";
+  colorTheme?: "light" | "dark";
   ragStatus?: Record<string, unknown> | null;
   reflectionStatus?: Record<string, unknown> | null;
   rsiStatus?: Record<string, unknown> | null;
@@ -148,8 +229,8 @@ export function CommandCenter({
   const [strategy, setStrategy] = useState<"baseline" | "adaptive">(
     initialRun?.strategy ?? "adaptive"
   );
+  const [chatMode, setChatMode] = useState<ChatMode>("auto");
   const [reflect, setReflect] = useState(initialRun?.reflection_enabled ?? false);
-  const [controlsOpen, setControlsOpen] = useState(false);
 
   const [streaming, setStreaming] = useState(false);
   const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
@@ -171,9 +252,10 @@ export function CommandCenter({
     [threads, activeThreadId]
   );
 
+  const lastMsgContent = activeThread?.messages[activeThread.messages.length - 1]?.content;
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
-  }, [activeThread?.messages.length, streaming]);
+  }, [activeThread?.messages.length, lastMsgContent, streaming]);
 
   // Execute a recorded run triggered from the unified sidebar
   useEffect(() => {
@@ -338,7 +420,6 @@ export function CommandCenter({
     if (!overrideRun && !overrideQuery) {
       setQuestion("");
     }
-    setControlsOpen(false);
     setError(null);
     setStreaming(true);
     setStreamingMsgId(assistantMsgId);
@@ -346,19 +427,16 @@ export function CommandCenter({
     setExpandedChunkId(null);
     setInspectedMsgId(assistantMsgId);
 
+    const effectiveMode = propWorkspaceMode ?? (backendOnline ? "live" : "demo");
+
     if (overrideRun) {
       setRetrievalMode(overrideRun.retrieval_mode);
       setStrategy(overrideRun.strategy);
       setReflect(overrideRun.reflection_enabled);
+      setDemoRunByMsgId((prev) => ({ ...prev, [assistantMsgId]: overrideRun }));
       onSelectRun?.(overrideRun.id);
-    }
-
-    if (!backendOnline) {
-      const targetRun = overrideRun ?? findMatchingDemoRun(qText);
-      setDemoRunByMsgId((prev) => ({ ...prev, [assistantMsgId]: targetRun }));
-      onSelectRun?.(targetRun.id);
       await streamDemoRun(
-        targetRun,
+        overrideRun,
         (ev: RAGStreamEvent) => {
           if (abortRef.current !== controller || controller.signal.aborted) return;
           if (ev.event === "token" && ev.detail) {
@@ -376,8 +454,32 @@ export function CommandCenter({
             onQueryCompleted(qText, ev.response);
           }
         },
-        controller.signal
+        controller.signal,
+        (partialAnswer: string) => {
+          if (abortRef.current !== controller || controller.signal.aborted) return;
+          updateAssistantMessage(targetThreadId, assistantMsgId, (m) => ({
+            ...m,
+            content: partialAnswer,
+          }));
+        }
       );
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setStreaming(false);
+        setStreamingMsgId(null);
+      }
+      return;
+    }
+
+    if (effectiveMode === "demo") {
+      const demoResp = handleDemoCapabilityQuery(qText, retrievalMode, strategy);
+      updateAssistantMessage(targetThreadId, assistantMsgId, (m) => ({
+        ...m,
+        content: demoResp.answer,
+        isDemo: demoResp.grounding_type !== "conversational",
+        response: demoResp,
+      }));
+      onQueryCompleted(qText, demoResp);
       if (abortRef.current === controller) {
         abortRef.current = null;
         setStreaming(false);
@@ -390,9 +492,11 @@ export function CommandCenter({
       await api.streamRagQuery(
         {
           question: qText,
+          conversation_id: targetThreadId,
           strategy,
           retrieval_mode: retrievalMode,
           reflection_enabled: reflect,
+          chat_mode: chatMode,
           include_citations: true,
           include_metrics: true,
         },
@@ -412,15 +516,27 @@ export function CommandCenter({
             }));
             onQueryCompleted(qText, ev.response);
           }
-          if (ev.event === "error") {
-            setError(ev.detail || "Query execution failed.");
+          if (ev.event === "error" || ev.event === "failed" || ev.error) {
+            const errText = ev.error || ev.detail || "Query execution failed.";
+            setError(errText);
+            updateAssistantMessage(targetThreadId, assistantMsgId, (m) => ({
+              ...m,
+              content: m.content || `Request failed: ${errText}`,
+              error: errText,
+            }));
           }
         },
         controller.signal
       );
     } catch (err) {
       if ((err as Error).name !== "AbortError") {
-        setError(err instanceof Error ? err.message : "Query execution failed.");
+        const errText = err instanceof Error ? err.message : "Query execution failed.";
+        setError(errText);
+        updateAssistantMessage(targetThreadId, assistantMsgId, (m) => ({
+          ...m,
+          content: m.content || `Request failed: ${errText}`,
+          error: errText,
+        }));
       }
     } finally {
       if (abortRef.current === controller) {
@@ -637,12 +753,37 @@ export function CommandCenter({
                         >
                           EvoRAG
                         </span>
-                        <span
-                          className="font-mono text-[11px]"
-                          style={{ color: "var(--text-muted)" }}
-                        >
-                          {msgConfig}
-                        </span>
+                        {msg.response?.grounding_type !== "conversational" && (
+                          <span
+                            className="font-mono text-[11px]"
+                            style={{ color: "var(--text-muted)" }}
+                          >
+                            {msgConfig}
+                          </span>
+                        )}
+                        {msg.response?.grounding_type && (
+                          <span
+                            className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor: "var(--accent-soft)",
+                              color: "var(--accent)",
+                            }}
+                          >
+                            {msg.response.grounding_type === "conversational"
+                              ? "Conversational"
+                              : msg.response.grounding_type === "system_info"
+                              ? "System information"
+                              : msg.response.grounding_type === "general_knowledge"
+                              ? "General model response"
+                              : msg.response.grounding_type === "document_grounded"
+                              ? "Knowledge-base grounded"
+                              : msg.response.grounding_type === "demonstration"
+                              ? "Demonstration data"
+                              : msg.response.grounding_type === "recorded_replay"
+                              ? "Recorded replay"
+                              : "Ungrounded"}
+                          </span>
+                        )}
                         {isStreamingThis && (
                           <span
                             className="text-[11px]"
@@ -653,33 +794,24 @@ export function CommandCenter({
                         )}
                       </div>
 
-                      {/* Natural Editorial Prose (Unboxed) */}
-                      <div
-                        className="text-[15px] leading-[1.72] whitespace-pre-wrap"
-                        style={{ color: "var(--text-primary)" }}
-                      >
-                        {msg.content ? (
-                          renderAnswerWithInlineCodeAndCitations(
-                            msg.content,
-                            latestAssistantMsg?.id === msg.id ? highlightedCitation : null,
-                            (num) => handleSelectCitation(msg.id, num)
-                          )
-                        ) : (
-                          <span style={{ color: "var(--text-muted)" }}>
-                            Retrieving evidence and synthesizing grounded response...
-                          </span>
-                        )}
-                        {isStreamingThis && (
-                          <span
-                            className="ml-1 inline-block h-4 w-1.5 align-middle animate-pulse"
-                            style={{ backgroundColor: "var(--primary)" }}
-                          />
-                        )}
-                      </div>
+                      {/* Kinetic Fluid-Ink Prose & Neon Caret */}
+                      <StreamingMessage
+                        id={msg.id}
+                        content={msg.content}
+                        isStreaming={isStreamingThis}
+                        colorTheme={colorTheme}
+                        highlightedCitation={
+                          latestAssistantMsg?.id === msg.id ? highlightedCitation : null
+                        }
+                        onSelectCitation={(num) => handleSelectCitation(msg.id, num)}
+                      />
 
-                      {/* Quiet Action & Contextual Trace Row */}
+                      {/* Deferred Footer Bar */}
                       {!isStreamingThis && msg.content && (
-                        <div
+                        <motion.div
+                          initial={{ opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.25, delay: 0.1 }}
                           className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[12px]"
                           style={{ color: "var(--text-muted)" }}
                         >
@@ -776,7 +908,7 @@ export function CommandCenter({
                               <ThumbsDown className="h-3.5 w-3.5" />
                             </button>
                           </div>
-                        </div>
+                        </motion.div>
                       )}
                     </article>
                   );
@@ -802,143 +934,133 @@ export function CommandCenter({
           </div>
         </div>
 
-        {/* Floating Bottom Glass Message Composer */}
+        {/* Floating Frosted Search Input Bar */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 px-6 pb-5 pt-4">
-          <div className="pointer-events-auto relative mx-auto max-w-[720px]">
-            <AnimatePresence>
-              {controlsOpen && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0, y: 8 }}
-                  animate={{ opacity: 1, height: "auto", y: 0 }}
-                  exit={{ opacity: 0, height: 0, y: 8 }}
-                  transition={{ duration: 0.2, ease: "easeOut" }}
-                  className="mb-2.5 overflow-hidden rounded-xl backdrop-blur-lg border border-white/20"
-                  style={{
-                    backgroundColor: "var(--surface)",
-                    borderColor: "var(--border-strong)",
-                    boxShadow: "var(--shadow-float)",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  <div className="flex flex-wrap items-center gap-4 px-4 py-2.5 text-[12px]">
-                    <label className="flex items-center gap-2">
-                      <span>Retrieval</span>
-                      <select
-                        value={retrievalMode}
-                        onChange={(e) =>
-                          setRetrievalMode(e.target.value as "hybrid" | "sparse" | "dense")
-                        }
-                        className="rounded-[6px] px-2 py-1 text-[12px] outline-none"
-                        style={{
-                          backgroundColor: "var(--bg)",
-                          border: "1px solid var(--border)",
-                          color: "var(--text-primary)",
-                        }}
-                      >
-                        <option value="hybrid">Hybrid (Dense + BM25)</option>
-                        <option value="dense">Dense</option>
-                        <option value="sparse">Sparse BM25</option>
-                      </select>
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <span>Strategy</span>
-                      <select
-                        value={strategy}
-                        onChange={(e) => setStrategy(e.target.value as "baseline" | "adaptive")}
-                        className="rounded-[6px] px-2 py-1 text-[12px] outline-none"
-                        style={{
-                          backgroundColor: "var(--bg)",
-                          border: "1px solid var(--border)",
-                          color: "var(--text-primary)",
-                        }}
-                      >
-                        <option value="adaptive">Adaptive</option>
-                        <option value="baseline">Baseline</option>
-                      </select>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={reflect}
-                        style={{ accentColor: "var(--primary)" }}
-                        onChange={(e) => setReflect(e.target.checked)}
-                      />
-                      <span>Self-reflection</span>
-                    </label>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
+          <div className="pointer-events-auto relative mx-auto max-w-3xl">
             <div
-              className="composer-ring flex flex-col gap-2 rounded-2xl px-4 py-3 transition-shadow"
-              style={{
-                backgroundColor: "var(--surface)",
-                border: "1px solid var(--border)",
-                boxShadow: "var(--shadow-float)",
-              }}
+              className={`rounded-2xl p-2.5 flex flex-col gap-2 transition-all duration-300 ${
+                colorTheme === "light"
+                  ? "bg-white/85 backdrop-blur-xl border border-neutral-200/80 shadow-2xl shadow-neutral-900/5 focus-within:border-emerald-500/50 focus-within:ring-2 focus-within:ring-emerald-500/10"
+                  : "border border-white/10 bg-neutral-900/70 backdrop-blur-xl shadow-xl shadow-black/40 focus-within:border-emerald-500/50 focus-within:shadow-[0_0_20px_rgba(16,185,129,0.18)]"
+              }`}
             >
-              <textarea
-                aria-label="Ask a grounded question"
-                rows={1}
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    void executeRun();
-                  }
-                }}
-                placeholder="Ask a grounded question..."
-                className="min-h-[28px] max-h-36 w-full resize-none bg-transparent text-[14.5px] leading-relaxed outline-none"
-                style={{ color: "var(--text-primary)" }}
-              />
-
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <div className="flex items-center gap-2">
+              {/* Top Custom Glass Controls Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <GlassSelectPill
+                    label="Retrieval"
+                    value={retrievalMode}
+                    isLight={colorTheme === "light"}
+                    options={[
+                      { value: "hybrid", label: "Hybrid (Dense + BM25)" },
+                      { value: "dense", label: "Dense" },
+                      { value: "sparse", label: "Sparse BM25" },
+                    ]}
+                    onChange={setRetrievalMode}
+                  />
+                  <GlassSelectPill
+                    label="Strategy"
+                    value={strategy}
+                    isLight={colorTheme === "light"}
+                    options={[
+                      { value: "adaptive", label: "Adaptive" },
+                      { value: "baseline", label: "Baseline" },
+                    ]}
+                    onChange={setStrategy}
+                  />
+                  <GlassSelectPill
+                    label="Mode"
+                    value={chatMode}
+                    isLight={colorTheme === "light"}
+                    options={[
+                      { value: "auto", label: "Auto" },
+                      { value: "knowledge_base", label: "Knowledge Base" },
+                      { value: "general_chat", label: "General Chat" },
+                    ]}
+                    onChange={setChatMode}
+                  />
                   <button
                     type="button"
-                    aria-label="Retrieval settings"
-                    onClick={() => setControlsOpen((v) => !v)}
-                    className="inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-[12px] transition-colors"
-                    style={{
-                      backgroundColor: controlsOpen ? "var(--surface-secondary)" : "transparent",
-                      color: "var(--text-muted)",
-                    }}
+                    role="switch"
+                    aria-checked={reflect}
+                    onClick={() => setReflect((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs transition-all ${
+                      colorTheme === "light"
+                        ? reflect
+                          ? "border border-emerald-500/40 bg-emerald-50 text-emerald-700 font-medium"
+                          : "border border-neutral-200 bg-neutral-100 text-neutral-600 hover:bg-neutral-200/80 hover:text-neutral-800"
+                        : reflect
+                        ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.2)]"
+                        : "border border-white/10 text-neutral-400 bg-neutral-900/40 hover:text-neutral-200"
+                    }`}
                   >
-                    <SlidersHorizontal className="h-3.5 w-3.5" />
-                    <span className="capitalize" style={{ color: "var(--text-secondary)" }}>{retrievalMode}</span>
-                    <span style={{ color: "var(--text-secondary)" }}>·</span>
-                    <span className="capitalize" style={{ color: "var(--text-secondary)" }}>{strategy}</span>
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        reflect
+                          ? "bg-emerald-500"
+                          : colorTheme === "light"
+                          ? "bg-neutral-400"
+                          : "bg-neutral-500"
+                      }`}
+                    />
+                    <span>Self-reflection</span>
                   </button>
                 </div>
+              </div>
+
+              {/* Inner Borderless Textarea + Circular Send Button */}
+              <div className="flex items-end gap-3 px-1.5 pb-0.5">
+                <textarea
+                  aria-label="Ask a grounded question"
+                  rows={1}
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void executeRun();
+                    }
+                  }}
+                  placeholder="Ask a grounded question..."
+                  className={`composer-input min-h-[28px] max-h-36 w-full resize-none bg-transparent border-0 outline-none focus:outline-none focus:ring-0 focus-visible:outline-none ring-0 text-sm leading-relaxed ${
+                    colorTheme === "light"
+                      ? "text-neutral-800 placeholder-neutral-400"
+                      : "text-neutral-100 placeholder:text-neutral-400"
+                  }`}
+                />
 
                 {streaming ? (
                   <motion.button
                     type="button"
-                    whileTap={{ scale: 0.97 }}
+                    whileTap={{ scale: 0.95 }}
                     onClick={handleStop}
-                    className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] font-medium"
-                    style={{
-                      backgroundColor: "var(--surface-secondary)",
-                      color: "var(--text-primary)",
-                    }}
+                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-all ${
+                      colorTheme === "light"
+                        ? "border-neutral-200 bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
+                        : "border-white/10 bg-neutral-800/80 text-neutral-200 hover:bg-neutral-700/80"
+                    }`}
                   >
                     <Square className="h-3 w-3" />
                     Stop
                   </motion.button>
                 ) : (
-                  <motion.button
+                  <button
                     type="button"
                     aria-label="Run"
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.97 }}
                     onClick={() => void executeRun()}
                     disabled={!question.trim()}
-                    className="primary-action-btn inline-flex h-8 w-8 items-center justify-center rounded-xl"
+                    className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center transition-all ${
+                      question.trim()
+                        ? colorTheme === "light"
+                          ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm hover:scale-105 active:scale-95"
+                          : "bg-emerald-500 text-black hover:bg-emerald-400 hover:scale-105 active:scale-95 shadow-[0_0_12px_rgba(16,185,129,0.4)]"
+                        : colorTheme === "light"
+                        ? "bg-neutral-200 text-neutral-400 cursor-not-allowed"
+                        : "bg-neutral-800/60 text-neutral-500 cursor-not-allowed"
+                    }`}
                   >
                     <ArrowUp className="h-4 w-4" />
-                  </motion.button>
+                  </button>
                 )}
               </div>
             </div>

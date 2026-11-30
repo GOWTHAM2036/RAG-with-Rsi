@@ -300,6 +300,9 @@ export function App() {
       ]);
       setBackendOnline(true);
       setWorkspaceMode("live");
+      setThreads((prev) =>
+        prev.every((t) => t.isDemo) ? loadInitialConversationThreads(null) : prev
+      );
       setLiveGraph(g);
       setDocuments(docs);
       setModels(mdl);
@@ -460,26 +463,22 @@ export function App() {
                     setMobileNavOpen(false);
                   }}
                   style={{
-                    color: active ? "var(--accent-text)" : "var(--text-secondary)",
+                    color: active ? "#FFFFFF" : "var(--text-secondary)",
                   }}
-                  className={`relative flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[13px] transition-colors ${
-                    active ? "font-medium" : "font-normal"
+                  className={`relative flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] transition-colors ${
+                    active ? "font-medium text-white" : "font-normal"
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="activeIndicator"
                       transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                      className="absolute inset-0 rounded-[8px]"
-                      style={{
-                        backgroundColor: "var(--accent-soft)",
-                        borderLeft: "3px solid var(--accent)",
-                      }}
+                      className="absolute inset-0 rounded-[10px] bg-gradient-to-r from-emerald-600 to-teal-700 shadow-md shadow-emerald-700/20 border border-emerald-500/30"
                     />
                   )}
                   <Icon
-                    className="relative z-10 h-4 w-4 shrink-0"
-                    style={{ color: active ? "var(--accent-text)" : "var(--text-secondary)" }}
+                    className={`relative z-10 h-4 w-4 shrink-0 ${active ? "text-white" : ""}`}
+                    style={active ? undefined : { color: "var(--text-secondary)" }}
                   />
                   {!sidebarCollapsed && (
                     <span className="relative z-10 truncate">{item.label}</span>
@@ -680,7 +679,13 @@ export function App() {
                     backgroundColor: backendOnline ? "var(--accent-primary)" : "var(--accent-sage)",
                   }}
                 />
-                <span>{backendOnline ? "Live" : "Recorded demo"}</span>
+                <span>
+                  {workspaceMode === "live" && backendOnline
+                    ? "Live"
+                    : workspaceMode === "live"
+                    ? "Live (Backend offline)"
+                    : "Recorded demo"}
+                </span>
               </button>
 
               {systemPopoverOpen && (
@@ -695,6 +700,33 @@ export function App() {
                     color: "var(--text-secondary)",
                   }}
                 >
+                  <div className="flex items-center justify-between">
+                    <span>Execution mode</span>
+                    <div className="inline-flex rounded-[6px] border p-0.5" style={{ borderColor: "var(--border)" }}>
+                      <button
+                        type="button"
+                        onClick={() => setWorkspaceMode("live")}
+                        className="rounded-[4px] px-2 py-0.5 text-[11px] font-medium"
+                        style={{
+                          backgroundColor: workspaceMode === "live" ? "var(--accent-soft)" : "transparent",
+                          color: workspaceMode === "live" ? "var(--accent)" : "var(--text-muted)",
+                        }}
+                      >
+                        Live
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWorkspaceMode("demo")}
+                        className="rounded-[4px] px-2 py-0.5 text-[11px] font-medium"
+                        style={{
+                          backgroundColor: workspaceMode === "demo" ? "var(--accent-soft)" : "transparent",
+                          color: workspaceMode === "demo" ? "var(--accent)" : "var(--text-muted)",
+                        }}
+                      >
+                        Demo
+                      </button>
+                    </div>
+                  </div>
                   <div className="flex justify-between">
                     <span>Backend API</span>
                     <span className="font-mono" style={{ color: "var(--text-primary)" }}>
@@ -818,6 +850,8 @@ export function App() {
               {tab === "command" && (
             <CommandCenter
               backendOnline={backendOnline}
+              workspaceMode={workspaceMode}
+              colorTheme={colorTheme}
               ragStatus={ragStatus}
               reflectionStatus={reflectionStatus}
               rsiStatus={rsiStatus}

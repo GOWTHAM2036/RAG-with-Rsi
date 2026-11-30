@@ -273,3 +273,162 @@ def test_rsi_feedback_interface_read_only(tmp_path: Path) -> None:
     snap = rsi.snapshot(config_fingerprint="abc123")
     assert snap.config_fingerprint == "abc123"
     assert snap.total_traces == 0
+
+
+def test_reflection_engine_early_exit_partial_and_regeneration_errors(tmp_path: Path) -> None:
+    import asyncio
+
+    from evorag.inference_types import ProviderError
+    from evorag.rag_types import RAGRequest
+    from evorag.reflection_engine import ReflectionEngine
+
+    class _DummyCoord:
+        def __init__(self, exc: Exception | None = None, content: str = "{bad") -> None:
+            self.exc = exc
+            self.content = content
+
+        async def generate(self, req: object) -> object:
+            if self.exc is not None:
+                raise self.exc
+            from types import SimpleNamespace
+
+            return SimpleNamespace(
+                content=self.content,
+                usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
+            )
+
+    class _DummyRetriever:
+        async def search(self, req: object) -> object:
+            from evorag.hybrid_retrieval import RetrieveResponse
+
+            return RetrieveResponse(
+                query_id="q1",
+                mode="sparse",
+                effective_mode="sparse",
+                degraded=False,
+                results=(
+                    RetrievalResult(
+                        chunk=Chunk(
+                            chunk_id="c1",
+                            document_id="d1",
+                            start=0,
+                            end=19,
+                            text="SQLite WAL is used.",
+                        ),
+                        rank=1,
+                        score=1.0,
+                    ),
+                ),
+                explanations=(),
+            )
+
+    async def _run_all() -> None:
+        import time
+
+        base_s = Settings()
+        settings = base_s.model_copy(
+            update={
+                "reflection": base_s.reflection.model_copy(
+                    update={"enabled": True, "max_cycles": 0}
+                )
+            }
+        )
+
+        ev = (_ev(),)
+        parsed = StructuredAnswer(
+            status="answered",
+            answer="SQLite WAL is used.",
+            claims=(StructuredClaim(text="SQLite WAL is used.", evidence_ids=("E1",)),),
+        )
+        adm = AnswerAdmissionResult(
+            outcome="accepted",
+            accepted=True,
+            status="answered",
+            answer="SQLite WAL is used.",
+        )
+        req = RAGRequest(question="What journal mode?", retrieval_mode="sparse")
+        deadline = time.perf_counter() + 10.0
+
+        eng_zero = ReflectionEngine(settings, _DummyRetriever(), _DummyCoord())  # type: ignore[arg-type]
+        _, out_zero, trace_zero = await eng_zero.reflect(
+            req,
+            mode="deterministic",
+            initial_candidates=(),
+            initial_evidence=ev,
+            initial_parsed=parsed,
+            initial_validation=CitationValidationResult(valid=True),
+            initial_admission=adm,
+            coverage=None,
+            baseline_model_calls=0,
+            deadline_epoch_s=deadline,
+        )
+        assert out_zero.final_state == "accepted" and trace_zero.selected_candidate == "original"
+
+        settings_part = base_s.model_copy(
+            update={
+                "reflection": base_s.reflection.model_copy(
+                    update={"enabled": True, "max_cycles": 1, "allow_regeneration": False}
+                ),
+            }
+        )
+        partial_parsed = parsed.model_copy(update={"status": "partially_answered"})
+        partial_adm = adm.model_copy(update={"status": "partially_answered"})
+        eng_part = ReflectionEngine(settings_part, _DummyRetriever(), _DummyCoord())  # type: ignore[arg-type]
+        _, out_part, trace_part = await eng_part.reflect(
+            req,
+            mode="deterministic",
+            initial_candidates=(),
+            initial_evidence=ev,
+            initial_parsed=partial_parsed,
+            initial_validation=CitationValidationResult(valid=True),
+            initial_admission=partial_adm,
+            coverage=None,
+            baseline_model_calls=0,
+            deadline_epoch_s=deadline,
+        )
+        assert (
+            out_part.final_state == "partially_accepted"
+            and trace_part.selected_candidate == "partial"
+        )
+
+        settings_err = base_s.model_copy(
+            update={
+                "reflection": base_s.reflection.model_copy(
+                    update={"enabled": True, "max_cycles": 1}
+                )
+            }
+        )
+        eng_prov_err = ReflectionEngine(
+            settings_err,
+            _DummyRetriever(),  # type: ignore[arg-type]
+            _DummyCoord(exc=ProviderError("ollama_down", 503)),  # type: ignore[arg-type]
+        )
+        bad_adm = AnswerAdmissionResult(
+            outcome="insufficient_evidence",
+            accepted=False,
+            status="insufficient_evidence",
+            answer="No",
+        )
+        _, out_err, _ = await eng_prov_err.reflect(
+            req,
+            mode="deterministic",
+            initial_candidates=(),
+            initial_evidence=ev,
+            initial_parsed=None,
+            initial_validation=None,
+            initial_admission=bad_adm,
+            coverage=None,
+            baseline_model_calls=0,
+            deadline_epoch_s=deadline,
+        )
+        assert out_err.final_state == "abstained"
+
+        eng_parse_err = ReflectionEngine(
+            settings_err,
+            _DummyRetriever(),  # type: ignore[arg-type]
+            _DummyCoord(exc=None, content="{not valid json"),  # type: ignore[arg-type]
+        )
+        parsed_out, tok, err_code = await eng_parse_err._run_regeneration("q?", ev, parsed)
+        assert parsed_out is None and tok == 0 and err_code is None
+
+    asyncio.run(_run_all())

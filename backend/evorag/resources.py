@@ -49,6 +49,30 @@ def nvidia_gpus() -> tuple[str, ...] | None:
     return tuple(line.strip() for line in result.stdout.splitlines() if line.strip())
 
 
+def available_gpu_vram() -> int | None:
+    """Return max free NVIDIA GPU VRAM in bytes, or None if unavailable."""
+    binary = shutil.which("nvidia-smi")
+    if binary is None:
+        return None
+    try:
+        result = subprocess.run(
+            [binary, "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            check=True,
+            text=True,
+            errors="replace",
+            timeout=2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    values: list[int] = []
+    for line in result.stdout.splitlines():
+        token = line.strip()
+        if token.isdigit():
+            values.append(int(token) * 1024 * 1024)
+    return max(values) if values else None
+
+
 @dataclass(frozen=True)
 class ResourceReport:
     available_ram_bytes: int | None

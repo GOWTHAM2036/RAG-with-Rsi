@@ -238,4 +238,32 @@ describe("EvoRAG Phase 11.3 Functional AI Workspace", () => {
     });
     expect(DEMO_PROVENANCE_GRAPH.nodes.length).toBeGreaterThanOrEqual(200);
   });
+
+  it("handles greetings and unsupported questions without returning hardcoded SQLite WAL demo answers", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: /New chat/i }));
+    const input = screen.getByLabelText(/Ask a grounded question/i);
+    await user.type(input, "Hi");
+    await user.click(screen.getByRole("button", { name: /^Run$/i }));
+
+    expect(await screen.findByText(/Hello! How can I help you today\?/i)).toBeInTheDocument();
+    expect(screen.queryByText(/PRAGMA journal_mode=WAL/i)).not.toBeInTheDocument();
+
+    await user.type(input, "What is the weather on Mars?");
+    await user.click(screen.getByRole("button", { name: /^Run$/i }));
+
+    expect(
+      await screen.findByText(/Demo mode cannot answer/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/PRAGMA journal_mode=WAL/i)).not.toBeInTheDocument();
+
+    await user.type(input, "What are documents available");
+    await user.click(screen.getByRole("button", { name: /^Run$/i }));
+    expect(
+      await screen.findByText(/\[Demo Mode\] Synthetic demonstration documents/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/available_ram_bytes/i)).not.toBeInTheDocument();
+  });
 });

@@ -1,4 +1,4 @@
-import { DEMO_PROVENANCE_GRAPH } from "./data/demoCorpus";
+import { DEMO_DOCUMENTS, DEMO_PROVENANCE_GRAPH } from "./data/demoCorpus";
 import rawDemoDataset from "./demo/runs.json";
 import type {
   ConfigurationVersion,
@@ -319,15 +319,221 @@ export function toRagResponse(run: DemoRecordedRun): RAGResponse {
   };
 }
 
-export function findMatchingDemoRun(question: string): DemoRecordedRun {
+export function classifyDemoConversationalIntent(
+  question: string
+): { intent: string; answer: string } | null {
+  const cleaned = question.trim().toLowerCase().replace(/[!?.,:;]+$/g, "").trim();
+  if (!cleaned) return null;
+  if (
+    /^(?:hi|hii|hello|hey|hiya|yo|sup|greetings|good morning|good afternoon|good evening|hi there|hello there|hey there|hi evorag|hello evorag|hey evorag)$/.test(
+      cleaned
+    )
+  ) {
+    return { intent: "GREETING", answer: "Hello! How can I help you today?" };
+  }
+  if (/^(?:bye|goodbye|good bye|see you|see ya|cya|take care|farewell|later)$/.test(cleaned)) {
+    return {
+      intent: "FAREWELL",
+      answer: "Goodbye! Feel free to return whenever you have more questions.",
+    };
+  }
+  if (
+    /^(?:thanks|thank you|thank you very much|thanks a lot|many thanks|thx|ty|appreciate it)$/.test(
+      cleaned
+    )
+  ) {
+    return {
+      intent: "GRATITUDE",
+      answer: "You're welcome! Let me know if there is anything else I can help you with.",
+    };
+  }
+  if (/^(?:who are you|what are you|tell me about yourself|introduce yourself)$/.test(cleaned)) {
+    return {
+      intent: "IDENTITY",
+      answer:
+        "I'm EvoRAG, an AI research assistant designed to retrieve, analyze, and verify information from your knowledge base.",
+    };
+  }
+  if (
+    /^(?:help|help me|what can you do|what do you do|how do i use (?:this|evorag)|what are your capabilities)$/.test(
+      cleaned
+    )
+  ) {
+    return {
+      intent: "HELP",
+      answer:
+        "I can search your uploaded documents, synthesize grounded answers with verified citations, compare concepts across your knowledge base, summarize documents, and run adaptive retrieval or self-reflection checks.",
+    };
+  }
+  return null;
+}
+
+export function createUnsupportedDemoResponse(
+  question: string,
+  retrievalMode: "hybrid" | "sparse" | "dense",
+  strategy: "baseline" | "adaptive"
+): RAGResponse {
+  return {
+    answer: `Demo mode cannot answer "${question}" because no live backend or LLM is connected, and arbitrary questions are never matched to unrelated prerecorded runs. Switch to Live mode (with FastAPI running) or click a recorded run in the sidebar to replay it.`,
+    status: "insufficient_evidence",
+    admission_outcome: "insufficient_evidence",
+    citations: [],
+    limitations: [
+      "Demonstration mode only supports conversational greetings, demo document inventory, and explicit recorded-run replay.",
+    ],
+    retrieval_mode: retrievalMode,
+    effective_retrieval_mode: retrievalMode,
+    degraded: false,
+    degradation_reason: null,
+    trace_id: `demo-unsupported-${Date.now()}`,
+    strategy_mode: strategy,
+    response_route: "knowledge_rag",
+    grounding_type: "demonstration",
+  };
+}
+
+export function handleDemoCapabilityQuery(
+  question: string,
+  retrievalMode: "hybrid" | "sparse" | "dense",
+  strategy: "baseline" | "adaptive"
+): RAGResponse {
+  const conv = classifyDemoConversationalIntent(question);
+  if (conv) {
+    return {
+      answer: conv.answer,
+      status: "answered",
+      admission_outcome: "accepted",
+      citations: [],
+      limitations: [],
+      retrieval_mode: retrievalMode,
+      effective_retrieval_mode: retrievalMode,
+      degraded: false,
+      degradation_reason: null,
+      trace_id: `conv-${Date.now()}`,
+      strategy_mode: strategy,
+      response_route: "direct_conversational",
+      detected_intent: conv.intent,
+      grounding_type: "conversational",
+    };
+  }
+
+  const lower = question.trim().toLowerCase();
+  if (
+    /\b(?:what\s+(?:are\s+)?(?:the\s+)?documents|which\s+documents|list\s+(?:my\s+|all\s+|the\s+)?documents|document\s+inventory|how\s+many\s+(?:documents|chunks))\b/.test(
+      lower
+    )
+  ) {
+    const lines = [
+      `[Demo Mode] Synthetic demonstration documents (${DEMO_DOCUMENTS.length}):`,
+      ...DEMO_DOCUMENTS.map(
+        (d) => `- ${d.source} (\`${d.document_id}\`, rev v${d.latest_version})`
+      ),
+      "Connect the live FastAPI backend and switch to Live mode to inspect your real uploaded repository.",
+    ];
+    return {
+      answer: lines.join("\n"),
+      status: "answered",
+      admission_outcome: "accepted",
+      citations: [],
+      limitations: ["Synthetic demonstration inventory; live backend not queried."],
+      retrieval_mode: retrievalMode,
+      effective_retrieval_mode: retrievalMode,
+      degraded: false,
+      degradation_reason: null,
+      trace_id: `demo-inv-${Date.now()}`,
+      strategy_mode: strategy,
+      response_route: "system_capability",
+      detected_intent: "DOCUMENT_INVENTORY",
+      grounding_type: "demonstration",
+    };
+  }
+
+  if (
+    /\b(?:which\s+models|what\s+models|how\s+much\s+(?:ram|memory|vram)|rsi\s+(?:config|configuration|status)|current\s+configuration)\b/.test(
+      lower
+    )
+  ) {
+    return {
+      answer:
+        "[Demo Mode] Live system resources, installed Ollama models, and active RSI state require a connected FastAPI backend in Live mode.",
+      status: "insufficient_evidence",
+      admission_outcome: "insufficient_evidence",
+      citations: [],
+      limitations: ["Demonstration mode does not fabricate live hardware or model inventory."],
+      retrieval_mode: retrievalMode,
+      effective_retrieval_mode: retrievalMode,
+      degraded: false,
+      degradation_reason: null,
+      trace_id: `demo-sys-${Date.now()}`,
+      strategy_mode: strategy,
+      response_route: "system_capability",
+      grounding_type: "demonstration",
+    };
+  }
+
+  return createUnsupportedDemoResponse(question, retrievalMode, strategy);
+}
+
+export function isDemoTopicSupported(question: string): boolean {
+  const lower = question.toLowerCase();
+  return [
+    "sqlite",
+    "wal",
+    "ram",
+    "3 gib",
+    "admission",
+    "qwen",
+    "rrf",
+    "bm25",
+    "retrieval",
+    "dense",
+    "sparse",
+    "hybrid",
+    "context",
+    "budget",
+    "citation",
+    "chunk",
+    "evorag",
+  ].some((kw) => lower.includes(kw));
+}
+
+const DEMO_STOPWORDS = new Set([
+  "what",
+  "the",
+  "and",
+  "for",
+  "how",
+  "why",
+  "are",
+  "does",
+  "with",
+  "from",
+  "this",
+  "that",
+  "who",
+  "when",
+  "where",
+  "which",
+  "can",
+  "you",
+  "your",
+  "about",
+]);
+
+export function findMatchingDemoRun(question: string): DemoRecordedRun | null {
   const normalized = question.trim().toLowerCase();
-  if (!normalized) return DEMO_DATASET.runs[0];
+  if (!normalized) return null;
   const exact = DEMO_DATASET.runs.find((r) => r.query.toLowerCase() === normalized);
   if (exact) return exact;
 
-  const tokens = normalized.split(/\s+/).filter((t) => t.length > 2);
-  let best = DEMO_DATASET.runs[0];
-  let bestScore = -1;
+  const tokens = normalized
+    .replace(/[?.,!:;]+/g, " ")
+    .split(/\s+/)
+    .filter((t) => t.length > 2 && !DEMO_STOPWORDS.has(t));
+  if (tokens.length === 0) return null;
+
+  let best: DemoRecordedRun | null = null;
+  let bestScore = 0;
   for (const run of DEMO_DATASET.runs) {
     const haystack = `${run.query} ${run.answer}`.toLowerCase();
     const score = tokens.reduce((acc, tok) => (haystack.includes(tok) ? acc + 1 : acc), 0);
@@ -402,7 +608,10 @@ export async function streamDemoRun(
     event: "completed",
     trace_id: run.trace_id,
     detail: `${run.total_latency_ms} ms`,
-    response: toRagResponse(run),
+    response: {
+      ...toRagResponse(run),
+      grounding_type: "recorded_replay",
+    },
   });
 }
 

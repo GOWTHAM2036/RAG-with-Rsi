@@ -275,6 +275,7 @@ class RagSettings(SettingsSection):
     reranking_enabled: bool = False
     max_output_bytes: int = Field(default=16384, ge=256, le=65536)
     max_claims: int = Field(default=16, ge=1, le=64)
+    allow_general_conversation: bool = True
 
 
 class ContextSettings(SettingsSection):

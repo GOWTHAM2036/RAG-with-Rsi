@@ -104,20 +104,26 @@ def create_app(
                 active.storage.database_path, active.tracing, active.storage.busy_timeout_ms
             )
             conversation_store = ConversationStore(active.conversation)
-            rag_service = RAGService(
-                active, hybrid_retriever, coordinator, trace_store, conversation_store
-            )
             dataset_registry = DatasetRegistry()
             experiment_store = ExperimentStore(
                 active.storage.database_path,
                 active.evaluation.storage,
                 active.storage.busy_timeout_ms,
             )
-            experiment_runner = ExperimentRunner(
-                active, dataset_registry, experiment_store, rag_service
-            )
             rsi_store = RSIStore(
                 active.storage.database_path, active.rsi.storage, active.storage.busy_timeout_ms
+            )
+            rag_service = RAGService(
+                active,
+                hybrid_retriever,
+                coordinator,
+                trace_store,
+                conversation_store,
+                rsi_store=rsi_store,
+                experiment_store=experiment_store,
+            )
+            experiment_runner = ExperimentRunner(
+                active, dataset_registry, experiment_store, rag_service
             )
             rsi_feedback = RSIFeedbackInterface(active, trace_store)
             rsi_engine = RSIEngine(active, rsi_store, rsi_feedback, experiment_runner)
