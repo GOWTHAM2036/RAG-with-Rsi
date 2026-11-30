@@ -192,3 +192,9 @@ Implemented **RAG Playground**, **Document Management**, and **Retrieval Lab** w
 - **Verification**: `npm.cmd run typecheck` passed; `npm.cmd run test` passed (**6/6 tests**); `npm.cmd run build` passed (`249.50 kB` main JS / `73.75 kB` gzipped + lazy chunks); Playwright verified RAG Playground, Citation Inspector, Document Management, Retrieval Lab, and mobile (`390x844`) navigation.
 
 Owner approval is required before Evaluation Arena, Reflection Lab, and Experiment Lab (Phase 11.4).
+
+## Organic Intelligence — Forest Glass UI · 26 November 2026
+
+Refined `frontend/` with the **Organic Intelligence — Forest Glass UI** (`--forest-deep: #0F2A1D`, `--forest-green: #375534`, `--sage-muted: #6B9071`, `--sage-soft: #AEC3B0`, `--ivory-mist: #E3EED4`):
+- **Theme, Ambient Lighting & Branding**: CSS radial forest ambient background (`.forest-ambient-bg`), translucent `.forest-glass-card` surfaces, rounded triangular neural core `EvoRagLogo` + `favicon.svg`, and normalized Forest Glass styling across all implemented and planned views.
+- **70/30 Command Center & `100dvh` Layout**: 70% main workspace (anchored composer, Grounded Answer card, expandable Sources) paired with 30% analytics column (System Overview, RSI trajectory, expandable organic `LivingRagCore`), fitting `100dvh` without global scrollbars.

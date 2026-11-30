@@ -9,6 +9,7 @@ HTMLCanvasElement.prototype.getContext = (() =>
     beginPath: () => {},
     moveTo: () => {},
     lineTo: () => {},
+    quadraticCurveTo: () => {},
     stroke: () => {},
     arc: () => {},
     fill: () => {},

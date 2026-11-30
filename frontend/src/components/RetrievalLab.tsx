@@ -112,12 +112,12 @@ export function RetrievalLab({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="font-mono text-sm font-semibold tracking-wider text-slate-100">
+            <h1 className="font-mono text-sm font-semibold tracking-wider text-[var(--text-primary)]">
               RETRIEVAL LAB · SCIENTIFIC RANKING COMPARISON
             </h1>
             <ProvenanceBadge kind={isDemo ? "DEMO" : backendOnline ? "LIVE" : "UNAVAILABLE"} />
           </div>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
             Compare Dense, BM25, Hybrid RRF, and optional heuristic reranking via `POST /api/v1/retrieve`.
           </p>
         </div>
@@ -131,13 +131,13 @@ export function RetrievalLab({
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Retrieval Lab query"
             placeholder="Enter retrieval test query..."
-            className="min-w-[240px] flex-1 rounded-lg border border-slate-800 bg-[#05070B] px-3 py-2 text-xs text-slate-100 outline-none focus:border-cyan-500/60"
+            className="min-w-[240px] flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-cyan-500/60"
           />
           <select
             aria-label="Retrieval Lab mode"
             value={mode}
             onChange={(e) => setMode(e.target.value as "hybrid" | "sparse" | "dense")}
-            className="rounded-lg border border-slate-800 bg-[#05070B] px-2.5 py-2 font-mono text-xs text-slate-200"
+            className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 font-mono text-xs text-[var(--text-primary)]"
           >
             <option value="hybrid">hybrid (Dense + BM25 + RRF)</option>
             <option value="sparse">sparse (BM25)</option>
@@ -147,18 +147,18 @@ export function RetrievalLab({
             aria-label="Top K candidates"
             value={topK}
             onChange={(e) => setTopK(Number(e.target.value))}
-            className="rounded-lg border border-slate-800 bg-[#05070B] px-2.5 py-2 font-mono text-xs text-slate-200"
+            className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 font-mono text-xs text-[var(--text-primary)]"
           >
             <option value={3}>top_k = 3</option>
             <option value={5}>top_k = 5</option>
             <option value={10}>top_k = 10</option>
           </select>
-          <label className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#05070B] px-2.5 py-2 font-mono text-xs text-slate-300">
+          <label className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 font-mono text-xs text-[var(--text-secondary)]">
             <input
               type="checkbox"
               checked={reranking}
               onChange={(e) => setReranking(e.target.checked)}
-              className="accent-purple-400"
+              className="accent-[var(--accent)]"
             />
             rerank
           </label>
@@ -166,7 +166,7 @@ export function RetrievalLab({
             type="button"
             onClick={() => void runRetrieve()}
             disabled={loading || !query.trim() || (!isDemo && !backendOnline)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 font-mono text-xs text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-45"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--selected)] px-3.5 py-2 font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--selected)] disabled:opacity-45"
           >
             <Play className="h-3.5 w-3.5" />
             {loading ? "Running..." : "Compare Rankings"}
@@ -188,9 +188,9 @@ export function RetrievalLab({
 
         {response && (
           <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-slate-400">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--text-secondary)]">
               <span>
-                effective_mode: <strong className="text-cyan-300">{response.effective_mode}</strong>{" "}
+                effective_mode: <strong className="text-[var(--text-secondary)]">{response.effective_mode}</strong>{" "}
                 · reranking: {String(response.reranking_applied)} · results:{" "}
                 {response.results.length}
               </span>
@@ -203,15 +203,15 @@ export function RetrievalLab({
                 return (
                   <div
                     key={r.chunk.chunk_id}
-                    className="rounded-xl border border-slate-800 bg-[#06090F] p-3 space-y-2"
+                    className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 space-y-2"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 font-mono text-xs">
-                        <span className="rounded border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 text-cyan-200">
+                        <span className="rounded border border-[var(--border-strong)] bg-[var(--selected)] px-1.5 py-0.5 text-[var(--text-primary)]">
                           #{r.rank}
                         </span>
-                        <span className="font-semibold text-slate-100">{r.chunk.chunk_id}</span>
-                        <span className="text-slate-500">doc: {r.chunk.document_id}</span>
+                        <span className="font-semibold text-[var(--text-primary)]">{r.chunk.chunk_id}</span>
+                        <span className="text-[var(--text-muted)]">doc: {r.chunk.document_id}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -222,9 +222,9 @@ export function RetrievalLab({
                               chunkId: r.chunk.chunk_id,
                             })
                           }
-                          className="inline-flex items-center gap-1 rounded border border-slate-700 px-2 py-0.5 font-mono text-[10px] text-slate-200 hover:border-cyan-500/40"
+                          className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                         >
-                          <FileText className="h-3 w-3 text-cyan-400" />
+                          <FileText className="h-3 w-3 text-[var(--text-secondary)]" />
                           Inspect Chunk
                         </button>
                         <button
@@ -236,9 +236,9 @@ export function RetrievalLab({
                               nodeId: `chunk:${r.chunk.chunk_id}`,
                             })
                           }
-                          className="inline-flex items-center gap-1 rounded border border-slate-700 px-2 py-0.5 font-mono text-[10px] text-slate-200 hover:border-purple-500/40"
+                          className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                         >
-                          <Network className="h-3 w-3 text-purple-400" />
+                          <Network className="h-3 w-3 text-[var(--text-secondary)]" />
                           Graph Node
                         </button>
                         <button
@@ -258,29 +258,29 @@ export function RetrievalLab({
                               },
                             })
                           }
-                          className="font-mono text-[10px] text-cyan-300 hover:underline"
+                          className="font-mono text-[10px] text-[var(--text-secondary)] hover:underline"
                         >
                           Inspect
                         </button>
                       </div>
                     </div>
 
-                    <p className="text-xs text-slate-300">{r.chunk.text}</p>
+                    <p className="text-xs text-[var(--text-secondary)]">{r.chunk.text}</p>
 
                     <div className="grid grid-cols-2 gap-2 font-mono text-[10px] sm:grid-cols-5">
-                      <div className="rounded bg-[#0B1018] px-2 py-1">
-                        score: <span className="text-cyan-300">{r.score.toFixed(4)}</span>
+                      <div className="rounded bg-[var(--surface)] px-2 py-1">
+                        score: <span className="text-[var(--text-secondary)]">{r.score.toFixed(4)}</span>
                       </div>
-                      <div className="rounded bg-[#0B1018] px-2 py-1">
+                      <div className="rounded bg-[var(--surface)] px-2 py-1">
                         dense: {exp?.dense_score != null ? exp.dense_score.toFixed(3) : "—"}
                       </div>
-                      <div className="rounded bg-[#0B1018] px-2 py-1">
+                      <div className="rounded bg-[var(--surface)] px-2 py-1">
                         bm25: {exp?.bm25_score != null ? exp.bm25_score.toFixed(2) : "—"}
                       </div>
-                      <div className="rounded bg-[#0B1018] px-2 py-1">
+                      <div className="rounded bg-[var(--surface)] px-2 py-1">
                         rrf: {exp?.rrf_score != null ? exp.rrf_score.toFixed(4) : "—"}
                       </div>
-                      <div className="rounded bg-[#0B1018] px-2 py-1">
+                      <div className="rounded bg-[var(--surface)] px-2 py-1">
                         terms: {exp?.matched_terms.join(", ") || "—"}
                       </div>
                     </div>
@@ -296,8 +296,8 @@ export function RetrievalLab({
       <SurfaceCard accent="purple" className="p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-purple-400" />
-            <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-slate-100">
+            <SlidersHorizontal className="h-4 w-4 text-[var(--text-secondary)]" />
+            <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
               Educational Retrieval Math Simulator
             </h2>
           </div>
@@ -309,7 +309,7 @@ export function RetrievalLab({
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-12 items-center">
           <div className="md:col-span-4 space-y-2 font-mono text-xs">
-            <label className="block text-[10px] uppercase text-slate-400">Scoring Function</label>
+            <label className="block text-[10px] uppercase text-[var(--text-secondary)]">Scoring Function</label>
             <select
               aria-label="Simulator metric"
               value={simMetric}
@@ -318,7 +318,7 @@ export function RetrievalLab({
                   e.target.value as "cosine" | "dot" | "euclidean" | "bm25" | "rrf"
                 )
               }
-              className="w-full rounded-lg border border-slate-800 bg-[#05070B] px-2.5 py-1.5 text-slate-200"
+              className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[var(--text-primary)]"
             >
               <option value="rrf">Reciprocal Rank Fusion (RRF)</option>
               <option value="cosine">Cosine Similarity</option>
@@ -328,7 +328,7 @@ export function RetrievalLab({
             </select>
 
             <div className="pt-1">
-              <div className="flex justify-between text-[10px] text-slate-400">
+              <div className="flex justify-between text-[10px] text-[var(--text-secondary)]">
                 <span>Dense Weight: {denseWeight.toFixed(2)}</span>
                 <span>Sparse Weight: {sparseWeight.toFixed(2)}</span>
               </div>
@@ -340,7 +340,7 @@ export function RetrievalLab({
                 value={denseWeight}
                 aria-label="Simulator dense weight"
                 onChange={(e) => setDenseWeight(Number(e.target.value))}
-                className="w-full accent-purple-400"
+                className="w-full accent-[var(--accent)]"
               />
             </div>
           </div>
@@ -349,16 +349,16 @@ export function RetrievalLab({
             {simRankings.map((item, idx) => (
               <div
                 key={item.id}
-                className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#06090F] px-3 py-2 font-mono text-[11px]"
+                className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-mono text-[11px]"
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-purple-300 font-semibold">#{idx + 1}</span>
-                  <span className="truncate text-slate-200">{item.label}</span>
+                  <span className="text-[var(--text-secondary)] font-semibold">#{idx + 1}</span>
+                  <span className="truncate text-[var(--text-primary)]">{item.label}</span>
                 </div>
-                <div className="flex items-center gap-3 shrink-0 text-slate-400">
+                <div className="flex items-center gap-3 shrink-0 text-[var(--text-secondary)]">
                   <span>d_rank={item.dRank}</span>
                   <span>s_rank={item.sRank}</span>
-                  <span className="text-cyan-300 font-semibold">{item.score.toFixed(4)}</span>
+                  <span className="text-[var(--text-secondary)] font-semibold">{item.score.toFixed(4)}</span>
                 </div>
               </div>
             ))}

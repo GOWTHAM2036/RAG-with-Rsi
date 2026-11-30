@@ -213,12 +213,12 @@ export function DocumentManagement({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="font-mono text-sm font-semibold tracking-wider text-slate-100">
+            <h1 className="font-mono text-sm font-semibold tracking-wider text-[var(--text-primary)]">
               DOCUMENT MANAGEMENT & PROVENANCE INSPECTOR
             </h1>
             <ProvenanceBadge kind={isDemo ? "DEMO" : backendOnline ? "LIVE" : "UNAVAILABLE"} />
           </div>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
             UTF-8 ingestion (TXT, Markdown, CSV, JSON), atomic revisions, chunk spans & embedding jobs.
           </p>
         </div>
@@ -239,24 +239,24 @@ export function DocumentManagement({
           }}
           className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed p-4 transition ${
             dragOver
-              ? "border-cyan-400 bg-cyan-500/10"
-              : "border-slate-700 bg-[#070A10]"
+              ? "border-[#AEC3B0] bg-[var(--selected)]"
+              : "border-[var(--border)] bg-[var(--surface)]"
           }`}
         >
           <div className="flex items-center gap-3">
-            <Upload className="h-5 w-5 text-cyan-400" />
+            <Upload className="h-5 w-5 text-[var(--text-secondary)]" />
             <div>
-              <div className="font-mono text-xs font-semibold text-slate-100">
+              <div className="font-mono text-xs font-semibold text-[var(--text-primary)]">
                 Drop UTF-8 document here or select file
               </div>
-              <div className="text-[11px] text-slate-400">
-                Supported formats only: <code className="text-cyan-300">.txt .md .csv .json</code>{" "}
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                Supported formats only: <code className="text-[var(--text-secondary)]">.txt .md .csv .json</code>{" "}
                 (PDF/DOCX not supported)
               </div>
             </div>
           </div>
 
-          <label className="cursor-pointer rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-1.5 font-mono text-xs text-cyan-200 hover:bg-cyan-500/25">
+          <label className="cursor-pointer rounded-lg border border-[var(--border-strong)] bg-[var(--selected)] px-3.5 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--selected)]">
             {uploading ? "Uploading..." : "Choose File"}
             <input
               type="file"
@@ -281,7 +281,7 @@ export function DocumentManagement({
                 ? `Duplicate revision detected (v${uploadResult.version})`
                 : `Ingested new revision v${uploadResult.version}`}
             </span>
-            <span className="text-slate-400">
+            <span className="text-[var(--text-secondary)]">
               · doc={uploadResult.document_id} · chunks={uploadResult.chunk_count}
             </span>
           </div>
@@ -292,18 +292,18 @@ export function DocumentManagement({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <SurfaceCard className="lg:col-span-5 p-4 space-y-3">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               aria-label="Search ingested documents"
               placeholder="Filter documents by source or ID..."
-              className="w-full rounded-lg border border-slate-800 bg-[#05070B] py-1.5 pl-8 pr-3 font-mono text-xs text-slate-100 outline-none focus:border-cyan-500/50"
+              className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] py-1.5 pl-8 pr-3 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-cyan-500/50"
             />
           </div>
 
           {filteredDocs.length === 0 ? (
-            <div className="rounded-lg border border-slate-800 bg-[#05070B] p-6 text-center font-mono text-xs text-slate-500">
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--background)] p-6 text-center font-mono text-xs text-[var(--text-muted)]">
               No documents available in current mode.
             </div>
           ) : (
@@ -319,20 +319,20 @@ export function DocumentManagement({
                   }}
                   className={`flex w-full items-center justify-between rounded-lg border p-2.5 text-left transition ${
                     selectedDoc?.document_id === d.document_id
-                      ? "border-cyan-400/60 bg-cyan-500/10"
-                      : "border-slate-800 bg-[#070A10] hover:border-slate-700"
+                      ? "border-[var(--border-strong)] bg-[var(--selected)]"
+                      : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border)]"
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-slate-100 truncate">
-                      <FileText className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                    <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-[var(--text-primary)] truncate">
+                      <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
                       {d.source}
                     </div>
-                    <div className="mt-0.5 font-mono text-[10px] text-slate-500 truncate">
+                    <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)] truncate">
                       {d.document_id}
                     </div>
                   </div>
-                  <span className="ml-2 shrink-0 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+                  <span className="ml-2 shrink-0 rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
                     v{d.latest_version}
                   </span>
                 </button>
@@ -345,12 +345,12 @@ export function DocumentManagement({
         <SurfaceCard accent="cyan" className="lg:col-span-7 p-4 space-y-4">
           {selectedDoc ? (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
                 <div>
-                  <h2 className="font-mono text-sm font-semibold text-cyan-200">
+                  <h2 className="font-mono text-sm font-semibold text-[var(--text-primary)]">
                     {selectedDoc.source}
                   </h2>
-                  <div className="font-mono text-[10px] text-slate-400">
+                  <div className="font-mono text-[10px] text-[var(--text-secondary)]">
                     document_id: {selectedDoc.document_id}
                   </div>
                 </div>
@@ -364,7 +364,7 @@ export function DocumentManagement({
                         nodeId: `doc:${selectedDoc.document_id}`,
                       })
                     }
-                    className="inline-flex items-center gap-1 rounded-lg border border-purple-500/40 bg-purple-500/10 px-2.5 py-1 font-mono text-[11px] text-purple-200 hover:bg-purple-500/20"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--selected)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--selected)]"
                   >
                     <Network className="h-3.5 w-3.5" />
                     Open in Knowledge Explorer
@@ -373,7 +373,7 @@ export function DocumentManagement({
                     type="button"
                     disabled={isDemo || !backendOnline}
                     onClick={() => void triggerEmbed()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 font-mono text-[11px] text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-45"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--selected)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--selected)] disabled:opacity-45"
                   >
                     <Cpu className="h-3.5 w-3.5" />
                     Embed Revision
@@ -382,8 +382,8 @@ export function DocumentManagement({
               </div>
 
               {embedJob && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 font-mono text-[11px]">
-                  <span className="text-cyan-200">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--selected)] px-3 py-2 font-mono text-[11px]">
+                  <span className="text-[var(--text-primary)]">
                     Job {embedJob.job_id}: {embedJob.status} ({embedJob.completed}/{embedJob.total})
                   </span>
                   {embedJob.status === "running" && (
@@ -408,42 +408,42 @@ export function DocumentManagement({
               {/* Revisions & Metadata */}
               {activeVersionInfo && (
                 <div className="grid grid-cols-2 gap-2 font-mono text-[11px] sm:grid-cols-4">
-                  <div className="rounded border border-slate-800 bg-[#06090F] p-2">
-                    <div className="text-[9px] text-slate-500">REVISION</div>
+                  <div className="rounded border border-[var(--border)] bg-[var(--surface)] p-2">
+                    <div className="text-[9px] text-[var(--text-muted)]">REVISION</div>
                     <select
                       aria-label="Document revision selector"
                       value={selectedVersion ?? activeVersionInfo.version}
                       onChange={(e) => setSelectedVersion(Number(e.target.value))}
-                      className="mt-0.5 w-full bg-transparent text-slate-100 outline-none"
+                      className="mt-0.5 w-full bg-transparent text-[var(--text-primary)] outline-none"
                     >
                       {versions.map((v) => (
-                        <option key={v.version} value={v.version} className="bg-[#0B1018]">
+                        <option key={v.version} value={v.version} className="bg-[var(--surface)]">
                           v{v.version} ({v.chunk_count} chunks)
                         </option>
                       ))}
                     </select>
                   </div>
-                  <div className="rounded border border-slate-800 bg-[#06090F] p-2">
-                    <div className="text-[9px] text-slate-500">PARSER</div>
-                    <div className="mt-0.5 truncate text-slate-100">{activeVersionInfo.parser}</div>
+                  <div className="rounded border border-[var(--border)] bg-[var(--surface)] p-2">
+                    <div className="text-[9px] text-[var(--text-muted)]">PARSER</div>
+                    <div className="mt-0.5 truncate text-[var(--text-primary)]">{activeVersionInfo.parser}</div>
                   </div>
-                  <div className="rounded border border-slate-800 bg-[#06090F] p-2">
-                    <div className="text-[9px] text-slate-500">CONTENT HASH</div>
-                    <div className="mt-0.5 truncate text-cyan-300">
+                  <div className="rounded border border-[var(--border)] bg-[var(--surface)] p-2">
+                    <div className="text-[9px] text-[var(--text-muted)]">CONTENT HASH</div>
+                    <div className="mt-0.5 truncate text-[var(--text-secondary)]">
                       {activeVersionInfo.content_hash}
                     </div>
                   </div>
-                  <div className="rounded border border-slate-800 bg-[#06090F] p-2">
-                    <div className="text-[9px] text-slate-500">CHUNKS</div>
-                    <div className="mt-0.5 text-slate-100">{activeVersionInfo.chunk_count}</div>
+                  <div className="rounded border border-[var(--border)] bg-[var(--surface)] p-2">
+                    <div className="text-[9px] text-[var(--text-muted)]">CHUNKS</div>
+                    <div className="mt-0.5 text-[var(--text-primary)]">{activeVersionInfo.chunk_count}</div>
                   </div>
                 </div>
               )}
 
               {/* Chunk Selector + Provenance Detail */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-                <div className="md:col-span-5 max-h-64 space-y-1 overflow-y-auto rounded-lg border border-slate-800 bg-[#06090F] p-2">
-                  <div className="px-1 font-mono text-[10px] uppercase text-slate-400">
+                <div className="md:col-span-5 max-h-64 space-y-1 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2">
+                  <div className="px-1 font-mono text-[10px] uppercase text-[var(--text-secondary)]">
                     Chunks ({chunks.length})
                   </div>
                   {chunks.map((c) => (
@@ -467,23 +467,23 @@ export function DocumentManagement({
                       }}
                       className={`flex w-full items-center justify-between rounded px-2 py-1 text-left font-mono text-[11px] ${
                         selectedChunk?.chunk_id === c.chunk_id
-                          ? "bg-cyan-500/15 text-cyan-200"
-                          : "text-slate-300 hover:bg-slate-800/60"
+                          ? "bg-[var(--selected)] text-[var(--text-primary)]"
+                          : "text-[var(--text-secondary)] hover:bg-[var(--surface-muted)]"
                       }`}
                     >
                       <span className="truncate">{c.chunk_id}</span>
-                      <span className="ml-1 shrink-0 text-[9px] text-slate-500">
+                      <span className="ml-1 shrink-0 text-[9px] text-[var(--text-muted)]">
                         {c.token_count}t
                       </span>
                     </button>
                   ))}
                 </div>
 
-                <div className="md:col-span-7 rounded-lg border border-slate-800 bg-[#06090F] p-3 space-y-2">
+                <div className="md:col-span-7 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 space-y-2">
                   {selectedChunk ? (
                     <>
-                      <div className="flex items-center justify-between font-mono text-[10px] text-slate-400">
-                        <span className="flex items-center gap-1 text-cyan-300">
+                      <div className="flex items-center justify-between font-mono text-[10px] text-[var(--text-secondary)]">
+                        <span className="flex items-center gap-1 text-[var(--text-secondary)]">
                           <Sparkles className="h-3 w-3" />
                           {selectedChunk.chunk_id}
                         </span>
@@ -492,18 +492,18 @@ export function DocumentManagement({
                           {selectedChunk.token_count} tokens
                         </span>
                       </div>
-                      <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded border border-slate-800 bg-[#05070B] p-2.5 text-xs leading-relaxed text-slate-200">
+                      <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded border border-[var(--border)] bg-[var(--background)] p-2.5 text-xs leading-relaxed text-[var(--text-primary)]">
                         {selectedChunk.text}
                       </pre>
                     </>
                   ) : (
-                    <div className="text-xs text-slate-500">Select a chunk to inspect text & spans.</div>
+                    <div className="text-xs text-[var(--text-muted)]">Select a chunk to inspect text & spans.</div>
                   )}
                 </div>
               </div>
             </>
           ) : (
-            <div className="p-8 text-center text-xs text-slate-400">
+            <div className="p-8 text-center text-xs text-[var(--text-secondary)]">
               Select a document to inspect revisions, chunks, and embedding status.
             </div>
           )}

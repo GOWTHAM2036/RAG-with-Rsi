@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Compass,
   Filter,
-  GitFork,
-  Layers,
   Maximize2,
   Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   RotateCcw,
   Search,
   Table2,
@@ -14,39 +15,55 @@ import {
 } from "lucide-react";
 import type {
   AppearanceSettings,
-  GraphEdge,
+  DemoRecordedRun,
   GraphNode,
   InspectorPayload,
   NodeKind,
   ProvenanceGraphResponse,
 } from "../types";
-import { ProvenanceBadge } from "./ui/Primitives";
 
 interface SimNode extends GraphNode {
   x: number;
   y: number;
-  z: number;
   vx: number;
   vy: number;
   radius: number;
 }
 
-const NODE_COLORS: Record<NodeKind, string> = {
-  document: "#22D3EE",
-  revision: "#38BDF8",
-  chunk: "#0EA5E9",
-  embedding: "#0284C7",
-  config_version: "#A855F7",
-  query: "#F59E0B",
+const NODE_KIND_LABELS: Record<NodeKind, string> = {
+  document: "Document",
+  revision: "Revision",
+  chunk: "Chunk",
+  embedding: "Embedding",
+  config_version: "Config version",
+  query: "Query",
 };
 
 const NODE_RADIUS: Record<NodeKind, number> = {
-  document: 10.5,
-  revision: 6.2,
-  chunk: 3.6,
-  embedding: 2.8,
-  config_version: 8.5,
-  query: 7.5,
+  document: 12,
+  revision: 7.5,
+  chunk: 5,
+  embedding: 3.5,
+  config_version: 9.5,
+  query: 9,
+};
+
+const GRAPH_NODE_COLORS: Record<NodeKind, string> = {
+  document: "#FFFFFF",
+  revision: "#38BDF8",
+  chunk: "#34D399",
+  embedding: "#A7F3D0",
+  config_version: "#94A3B8",
+  query: "#F59E0B",
+};
+
+const GRAPH_NODE_RGB: Record<NodeKind, string> = {
+  document: "255, 255, 255",
+  revision: "56, 189, 248",
+  chunk: "52, 211, 153",
+  embedding: "167, 243, 208",
+  config_version: "148, 163, 184",
+  query: "245, 158, 11",
 };
 
 function hashUnit(seed: string): number {
@@ -63,6 +80,7 @@ export function KnowledgeExplorer({
   highlightedChunkIds,
   activeQueryLabel,
   focusNodeId,
+  selectedRun,
   appearance,
   onToggleLowPerf,
   onInspect,
@@ -71,12 +89,28 @@ export function KnowledgeExplorer({
   highlightedChunkIds: string[];
   activeQueryLabel: string | null;
   focusNodeId?: string | null;
+  selectedRun?: DemoRecordedRun | null;
   appearance: AppearanceSettings;
   onToggleLowPerf: () => void;
   onInspect: (payload: InspectorPayload) => void;
 }) {
+  const effectiveHighlightedChunks = useMemo(
+    () =>
+      highlightedChunkIds.length > 0
+        ? highlightedChunkIds
+        : selectedRun?.citations.map((c) => c.chunk_id) ?? [],
+    [highlightedChunkIds, selectedRun]
+  );
+  const effectiveQueryLabel = activeQueryLabel ?? selectedRun?.query ?? null;
+
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const [filterPanelOpen, setFilterPanelOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [tableView, setTableView] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+
   const [search, setSearch] = useState("");
   const [selectedCluster, setSelectedCluster] = useState("all");
   const [visibleKinds, setVisibleKinds] = useState<Record<NodeKind, boolean>>({
@@ -87,652 +121,1062 @@ export function KnowledgeExplorer({
     config_version: true,
     query: true,
   });
-  const [density, setDensity] = useState(100);
-  const [showEdges, setShowEdges] = useState(true);
-  const [perspective3D, setPerspective3D] = useState(false);
-  const [tableMode, setTableMode] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [hoverId, setHoverId] = useState<string | null>(null);
-  const [expandHops, setExpandHops] = useState<1 | 2>(1);
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isVisible, setIsVisible] = useState(true);
-  const [camera, setCamera] = useState({ x: 0, y: 0, k: 0.72 });
+  const [densityLimit, setDensityLimit] = useState(graph.nodes.length || 80);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
+    focusNodeId ?? graph.nodes[0]?.id ?? null
+  );
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
 
+  const cameraRef = useRef({ panX: 0, panY: 0, zoom: 1 });
+  const dragRef = useRef<{
+    active: boolean;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+  }>({ active: false, lastX: 0, lastY: 0, moved: false });
   const simNodesRef = useRef<SimNode[]>([]);
-  const simEdgesRef = useRef<GraphEdge[]>([]);
-  const dragRef = useRef<{ active: boolean; x: number; y: number }>({
-    active: false,
-    x: 0,
-    y: 0,
-  });
+
+  useEffect(() => {
+    cameraRef.current.zoom = zoom;
+  }, [zoom]);
+
+  useEffect(() => {
+    if (focusNodeId) {
+      setSelectedNodeId(focusNodeId);
+      setInspectorOpen(true);
+    }
+  }, [focusNodeId]);
+
+  useEffect(() => {
+    setDensityLimit((prev) => Math.max(prev, Math.min(200, graph.nodes.length || 80)));
+  }, [graph.nodes.length]);
 
   const clusters = useMemo(() => {
-    const s = new Set(graph.nodes.map((n) => n.cluster));
-    return ["all", ...Array.from(s)];
+    const set = new Set<string>();
+    for (const n of graph.nodes) {
+      if (n.cluster) set.add(n.cluster);
+    }
+    return ["all", ...Array.from(set).sort()];
   }, [graph.nodes]);
 
   const filteredData = useMemo(() => {
-    const maxCount = Math.max(1, Math.round((graph.nodes.length * density) / 100));
     const q = search.trim().toLowerCase();
     const nodes = graph.nodes
       .filter((n) => visibleKinds[n.kind])
       .filter((n) => selectedCluster === "all" || n.cluster === selectedCluster)
-      .filter((n) => !q || n.label.toLowerCase().includes(q) || n.id.toLowerCase().includes(q))
-      .slice(0, maxCount);
-    const ids = new Set(nodes.map((n) => n.id));
-    const edges = showEdges
-      ? graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target))
-      : [];
+      .filter(
+        (n) =>
+          !q ||
+          n.label.toLowerCase().includes(q) ||
+          n.id.toLowerCase().includes(q) ||
+          (n.cluster ?? "").toLowerCase().includes(q)
+      )
+      .slice(0, densityLimit);
+
+    const idSet = new Set(nodes.map((n) => n.id));
+    const edges = graph.edges.filter((e) => idSet.has(e.source) && idSet.has(e.target));
     return { nodes, edges };
-  }, [graph, visibleKinds, selectedCluster, search, density, showEdges]);
+  }, [graph.nodes, graph.edges, visibleKinds, selectedCluster, search, densityLimit]);
 
-  const neighborhoodSet = useMemo(() => {
-    const focus = hoverId ?? selectedId;
-    if (!focus) return new Set<string>();
-    const hop1 = new Set<string>([focus]);
+  const degreeMap = useMemo(() => {
+    const map = new Map<string, number>();
     for (const e of filteredData.edges) {
-      if (e.source === focus) hop1.add(e.target);
-      if (e.target === focus) hop1.add(e.source);
+      map.set(e.source, (map.get(e.source) ?? 0) + 1);
+      map.set(e.target, (map.get(e.target) ?? 0) + 1);
     }
-    if (expandHops === 1) return hop1;
-    const hop2 = new Set<string>(hop1);
-    for (const e of filteredData.edges) {
-      if (hop1.has(e.source)) hop2.add(e.target);
-      if (hop1.has(e.target)) hop2.add(e.source);
-    }
-    return hop2;
-  }, [expandHops, filteredData.edges, hoverId, selectedId]);
+    return map;
+  }, [filteredData.edges]);
 
-  useEffect(() => {
-    const clusterList = Array.from(new Set(filteredData.nodes.map((n) => n.cluster)));
-    const clusterAngle = new Map<string, { cx: number; cy: number }>();
-    clusterList.forEach((c, idx) => {
-      if (c === "rsi_evolution") {
-        clusterAngle.set(c, { cx: 0, cy: 0 });
-      } else {
-        const angle = (idx / Math.max(1, clusterList.length)) * Math.PI * 2;
-        const dist = 230 + (idx % 2) * 70;
-        clusterAngle.set(c, { cx: Math.cos(angle) * dist, cy: Math.sin(angle) * dist });
+  const activeFocusId = hoveredNodeId ?? selectedNodeId;
+  const neighborIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!activeFocusId) return set;
+    set.add(activeFocusId);
+    for (const e of filteredData.edges) {
+      if (e.source === activeFocusId) set.add(e.target);
+      if (e.target === activeFocusId) set.add(e.source);
+    }
+    return set;
+  }, [activeFocusId, filteredData.edges]);
+
+  const selectedNode = useMemo(
+    () =>
+      filteredData.nodes.find((n) => n.id === selectedNodeId) ??
+      graph.nodes.find((n) => n.id === selectedNodeId) ??
+      null,
+    [filteredData.nodes, graph.nodes, selectedNodeId]
+  );
+
+  const selectedNeighbors = useMemo(() => {
+    if (!selectedNode) return [];
+    const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+    const out: { node: GraphNode; relation: string }[] = [];
+    for (const e of graph.edges) {
+      if (e.source === selectedNode.id && nodeById.has(e.target)) {
+        out.push({ node: nodeById.get(e.target)!, relation: e.kind });
+      } else if (e.target === selectedNode.id && nodeById.has(e.source)) {
+        out.push({ node: nodeById.get(e.source)!, relation: e.kind });
       }
-    });
+    }
+    return out;
+  }, [selectedNode, graph.nodes, graph.edges]);
 
-    const nodes: SimNode[] = filteredData.nodes.map((n) => {
-      const anchor = clusterAngle.get(n.cluster) ?? { cx: 0, cy: 0 };
-      const u1 = hashUnit(n.id);
-      const u2 = hashUnit(`${n.id}:a`);
-      const spread = n.kind === "document" ? 18 : n.kind === "revision" ? 44 : 115;
-      const theta = u1 * Math.PI * 2;
-      const r = u2 * spread;
+  // Force-directed layout simulation + canvas render loop
+  useEffect(() => {
+    if (tableView) return;
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const nodes = filteredData.nodes;
+    const edges = filteredData.edges;
+
+    // Seed deterministic initial positions by cluster
+    const prevById = new Map(simNodesRef.current.map((n) => [n.id, n]));
+    const simNodes: SimNode[] = nodes.map((n, idx) => {
+      const existing = prevById.get(n.id);
+      if (existing) {
+        return { ...n, x: existing.x, y: existing.y, vx: 0, vy: 0, radius: NODE_RADIUS[n.kind] };
+      }
+      const angle = (idx / Math.max(1, nodes.length)) * Math.PI * 2;
+      const dist =
+        n.kind === "document" || n.kind === "config_version"
+          ? 90 + hashUnit(n.id) * 90
+          : 150 + hashUnit(n.id) * 180;
       return {
         ...n,
-        x: anchor.cx + Math.cos(theta) * r,
-        y: anchor.cy + Math.sin(theta) * r,
-        z: (hashUnit(`${n.id}:z`) - 0.5) * 90,
+        x: Math.cos(angle) * dist,
+        y: Math.sin(angle) * dist,
         vx: 0,
         vy: 0,
         radius: NODE_RADIUS[n.kind],
       };
     });
+    simNodesRef.current = simNodes;
 
-    // Run short bounded layout relaxation synchronously once on data change
-    const byId = new Map(nodes.map((n) => [n.id, n]));
-    const ticks = appearance.lowPerfMode ? 12 : 28;
-    for (let t = 0; t < ticks; t++) {
-      for (const e of filteredData.edges) {
-        const a = byId.get(e.source);
-        const b = byId.get(e.target);
-        if (!a || !b) continue;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const d = Math.hypot(dx, dy) || 1;
-        const target = e.kind === "document_has_revision" ? 36 : 58;
-        const pull = (d - target) * 0.04;
-        a.x += (dx / d) * pull;
-        a.y += (dy / d) * pull;
-        b.x -= (dx / d) * pull;
-        b.y -= (dy / d) * pull;
+    const simMap = new Map(simNodes.map((n) => [n.id, n]));
+    const maxTicks = appearance.lowPerfMode ? 45 : 140;
+    let tick = 0;
+    let rafId = 0;
+
+    const stepSimulation = () => {
+      const nLen = simNodes.length;
+      if (nLen === 0) return;
+
+      for (let i = 0; i < nLen; i++) {
+        const a = simNodes[i];
+        // Gentle centering pull
+        a.vx += -a.x * 0.004;
+        a.vy += -a.y * 0.004;
+
+        for (let j = i + 1; j < nLen; j++) {
+          const b = simNodes[j];
+          const dx = a.x - b.x;
+          const dy = a.y - b.y;
+          const d2 = dx * dx + dy * dy + 16;
+          if (d2 > 42000) continue;
+          const repulse = 480 / d2;
+          const fx = dx * repulse;
+          const fy = dy * repulse;
+          a.vx += fx;
+          a.vy += fy;
+          b.vx -= fx;
+          b.vy -= fy;
+        }
       }
-    }
 
-    simNodesRef.current = nodes;
-    simEdgesRef.current = filteredData.edges;
-  }, [appearance.lowPerfMode, filteredData]);
+      for (const e of edges) {
+        const s = simMap.get(e.source);
+        const t = simMap.get(e.target);
+        if (!s || !t) continue;
+        const dx = t.x - s.x;
+        const dy = t.y - s.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const target = e.kind === "document_contains_chunk" ? 68 : 96;
+        const spring = (dist - target) * 0.026;
+        const fx = (dx / dist) * spring;
+        const fy = (dy / dist) * spring;
+        s.vx += fx;
+        s.vy += fy;
+        t.vx -= fx;
+        t.vy -= fy;
+      }
 
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const obs = new IntersectionObserver(([entry]) => setIsVisible(entry.isIntersecting), {
-      threshold: 0.05,
-    });
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener("fullscreenchange", onFs);
-    return () => document.removeEventListener("fullscreenchange", onFs);
-  }, []);
-
-  useEffect(() => {
-    if (tableMode || !isVisible) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
-
-    const dpr = appearance.lowPerfMode ? 1 : Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.floor(rect.width * dpr);
-    canvas.height = Math.floor(rect.height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const w = rect.width;
-    const h = rect.height;
-    ctx.clearRect(0, 0, w, h);
-
-    if (appearance.ambientGlow && !appearance.lowPerfMode) {
-      const grad = ctx.createRadialGradient(w / 2, h / 2, 20, w / 2, h / 2, Math.max(w, h) * 0.55);
-      grad.addColorStop(0, "rgba(34,211,238,0.07)");
-      grad.addColorStop(1, "rgba(5,7,11,0)");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-    }
-
-    const project = (n: SimNode) => {
-      const persp = perspective3D ? 1 / (1 - n.z * 0.0025) : 1;
-      return {
-        sx: w / 2 + (n.x * persp + camera.x) * camera.k,
-        sy: h / 2 + (n.y * persp + camera.y) * camera.k,
-        persp,
-      };
+      for (const n of simNodes) {
+        n.vx *= 0.82;
+        n.vy *= 0.82;
+        n.x += n.vx;
+        n.y += n.vy;
+      }
     };
 
-    const byId = new Map(simNodesRef.current.map((n) => [n.id, n]));
-    const hasFocus = Boolean(hoverId ?? selectedId);
+    const draw = () => {
+      const rect = container.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(300, Math.floor(rect.width));
+      const h = Math.max(240, Math.floor(rect.height));
 
-    // Draw edges
-    for (const e of simEdgesRef.current) {
-      const a = byId.get(e.source);
-      const b = byId.get(e.target);
-      if (!a || !b) continue;
-      const pa = project(a);
-      const pb = project(b);
-      const inFocus =
-        !hasFocus || (neighborhoodSet.has(a.id) && neighborhoodSet.has(b.id));
-      const isRsiEdge = e.kind === "candidate_derives_from_parent";
-      ctx.strokeStyle = isRsiEdge
-        ? `rgba(168,85,247,${inFocus ? 0.65 : 0.08})`
-        : `rgba(34,211,238,${inFocus ? 0.28 : 0.04})`;
-      ctx.lineWidth = inFocus && hasFocus ? 1.3 : 0.75;
-      ctx.beginPath();
-      ctx.moveTo(pa.sx, pa.sy);
-      ctx.lineTo(pb.sx, pb.sy);
-      ctx.stroke();
-    }
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+      }
 
-    // Draw nodes
-    for (const n of simNodesRef.current) {
-      const { sx, sy, persp } = project(n);
-      if (sx < -40 || sx > w + 40 || sy < -40 || sy > h + 40) continue;
-      const isHighlighted = highlightedChunkIds.includes(
-        String(n.metadata.chunk_id ?? "")
-      );
-      const isSelected = n.id === selectedId || n.id === hoverId;
-      const inFocus = !hasFocus || neighborhoodSet.has(n.id);
-      const color = isHighlighted ? "#F59E0B" : NODE_COLORS[n.kind];
-      const r = n.radius * (perspective3D ? persp : 1) * (isSelected ? 1.35 : 1);
+      const ctx = canvas.getContext("2d");
+      if (!ctx || typeof ctx.save !== "function") return;
 
-      ctx.globalAlpha = inFocus ? 1 : 0.18;
-      if ((n.kind === "document" || n.kind === "config_version" || isSelected) && !appearance.lowPerfMode) {
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+
+      const cam = cameraRef.current;
+      const cx = w / 2 + cam.panX;
+      const cy = h / 2 + cam.panY;
+      const pulsePhase =
+        appearance.reducedMotion || appearance.lowPerfMode
+          ? 0.5
+          : (Math.sin(performance.now() * 0.0045) + 1) * 0.5;
+
+      const hasFocus = Boolean(activeFocusId);
+
+      // Draw dynamic edges inheriting parent/source node color
+      for (const e of edges) {
+        const s = simMap.get(e.source);
+        const t = simMap.get(e.target);
+        if (!s || !t) continue;
+
+        const isHighlightedEdge =
+          hasFocus && (e.source === activeFocusId || e.target === activeFocusId);
+        const isPrimaryEdge =
+          s.kind === "document" || s.kind === "config_version" || s.kind === "query";
+        const sx = cx + s.x * cam.zoom;
+        const sy = cy + s.y * cam.zoom;
+        const tx = cx + t.x * cam.zoom;
+        const ty = cy + t.y * cam.zoom;
+        const edgeRgb = GRAPH_NODE_RGB[s.kind];
+
+        ctx.save();
         ctx.beginPath();
-        ctx.arc(sx, sy, r * 2.1, 0, Math.PI * 2);
-        ctx.fillStyle = n.kind === "config_version" ? "rgba(168,85,247,0.18)" : "rgba(34,211,238,0.16)";
-        ctx.fill();
-      }
-
-      ctx.beginPath();
-      ctx.arc(sx, sy, r, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-
-      if (isSelected) {
-        ctx.strokeStyle = "#F8FAFC";
-        ctx.lineWidth = 1.5;
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(tx, ty);
+        ctx.strokeStyle = `rgba(${edgeRgb}, ${
+          hasFocus ? (isHighlightedEdge ? 0.85 : 0.16) : isPrimaryEdge ? 0.55 : 0.42
+        })`;
+        ctx.lineWidth = isHighlightedEdge ? 2.2 : isPrimaryEdge ? 1.5 : 1;
+        if (isHighlightedEdge && !appearance.lowPerfMode) {
+          ctx.shadowColor = GRAPH_NODE_COLORS[s.kind];
+          ctx.shadowBlur = 10;
+        }
         ctx.stroke();
+        ctx.restore();
       }
 
-      const showLabel =
-        isSelected ||
-        n.kind === "document" ||
-        n.kind === "config_version" ||
-        (appearance.progressiveLabels ? camera.k >= 1.15 : camera.k >= 0.85);
-      if (showLabel) {
-        ctx.fillStyle = "#E2E8F0";
-        ctx.font = '10px "JetBrains Mono", monospace';
-        ctx.fillText(n.label, sx + r + 4, sy + 3);
+      // Draw glowing circular nodes
+      for (const n of simNodes) {
+        const nx = cx + n.x * cam.zoom;
+        const ny = cy + n.y * cam.zoom;
+        const r = n.radius * Math.max(0.75, Math.min(1.5, cam.zoom));
+
+        const isSelected = n.id === selectedNodeId;
+        const isHovered = n.id === hoveredNodeId;
+        const isQueryMatch = effectiveHighlightedChunks.includes(n.id);
+        const isDimmed = hasFocus && !neighborIds.has(n.id);
+        const nodeColor = GRAPH_NODE_COLORS[n.kind];
+        const nodeRgb = GRAPH_NODE_RGB[n.kind];
+
+        ctx.globalAlpha = isDimmed ? 0.24 : 1;
+
+        // Outer pulsing aura for selected node
+        if (isSelected) {
+          const auraRadius = r + 10 + pulsePhase * 7;
+          const grad = ctx.createRadialGradient(nx, ny, r * 0.5, nx, ny, auraRadius);
+          grad.addColorStop(0, `rgba(${nodeRgb}, 0.42)`);
+          grad.addColorStop(1, `rgba(${nodeRgb}, 0)`);
+          ctx.beginPath();
+          ctx.arc(nx, ny, auraRadius, 0, Math.PI * 2);
+          ctx.fillStyle = grad;
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(nx, ny, r + 4.5 + pulsePhase * 3, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(${nodeRgb}, ${0.75 - pulsePhase * 0.35})`;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        } else if (isHovered || isQueryMatch) {
+          ctx.beginPath();
+          ctx.arc(nx, ny, r + 6, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${nodeRgb}, 0.25)`;
+          ctx.fill();
+        }
+
+        // Soft category glow halo + circular node
+        ctx.save();
+        if (!appearance.lowPerfMode) {
+          ctx.shadowColor = nodeColor;
+          ctx.shadowBlur = isSelected || isHovered ? 16 : n.kind === "document" ? 12 : 8;
+        }
+        ctx.beginPath();
+        ctx.arc(nx, ny, r, 0, Math.PI * 2);
+        ctx.fillStyle = nodeColor;
+        ctx.fill();
+        ctx.restore();
+
+        if (isSelected || isHovered) {
+          ctx.beginPath();
+          ctx.arc(nx, ny, r, 0, Math.PI * 2);
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = "#050505";
+          ctx.stroke();
+        }
       }
-      ctx.globalAlpha = 1;
-    }
+
+      // Draw legible semi-transparent pill badges for labels
+      ctx.font = "500 11px Inter, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      for (const n of simNodes) {
+        const showLabel =
+          n.kind === "document" ||
+          n.kind === "config_version" ||
+          n.kind === "query" ||
+          n.id === selectedNodeId ||
+          n.id === hoveredNodeId ||
+          effectiveHighlightedChunks.includes(n.id) ||
+          (cam.zoom >= 1.25 && (!hasFocus || neighborIds.has(n.id)));
+
+        if (!showLabel) continue;
+        const isDimmed = hasFocus && !neighborIds.has(n.id);
+        ctx.globalAlpha = isDimmed ? 0.22 : 0.98;
+
+        const nx = cx + n.x * cam.zoom;
+        const ny = cy + n.y * cam.zoom + n.radius * cam.zoom + 14;
+        const label = n.label.length > 26 ? `${n.label.slice(0, 24)}…` : n.label;
+        const tw = ctx.measureText(label).width;
+        const px = 7;
+        const boxW = tw + px * 2;
+        const boxH = 20;
+
+        ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
+        ctx.strokeStyle = `rgba(${GRAPH_NODE_RGB[n.kind]}, 0.7)`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(nx - boxW / 2, ny - boxH / 2, boxW, boxH, 999);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#F8FAFC";
+        ctx.fillText(label, nx, ny + 0.5);
+      }
+
+      ctx.restore();
+    };
+
+    const renderFrame = () => {
+      if (tick < maxTicks && !appearance.reducedMotion) {
+        stepSimulation();
+        tick++;
+      } else if (tick === 0) {
+        for (let i = 0; i < 40; i++) stepSimulation();
+        tick = maxTicks;
+      }
+      draw();
+      if ((tick < maxTicks || Boolean(selectedNodeId)) && !appearance.reducedMotion && !appearance.lowPerfMode) {
+        rafId = requestAnimationFrame(renderFrame);
+      }
+    };
+
+    renderFrame();
+
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => draw()) : null;
+    ro?.observe(container);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro?.disconnect();
+    };
   }, [
-    appearance.ambientGlow,
-    appearance.lowPerfMode,
-    appearance.progressiveLabels,
-    camera,
     filteredData,
-    highlightedChunkIds,
-    hoverId,
-    isVisible,
-    neighborhoodSet,
-    perspective3D,
-    selectedId,
-    tableMode,
+    tableView,
+    appearance.lowPerfMode,
+    appearance.reducedMotion,
+    selectedNodeId,
+    hoveredNodeId,
+    activeFocusId,
+    neighborIds,
+    effectiveHighlightedChunks,
+    zoom,
   ]);
 
-  const selectedNode = useMemo(
-    () => graph.nodes.find((n) => n.id === selectedId) ?? null,
-    [graph.nodes, selectedId]
-  );
-
-  const focusOnNode = (nodeId: string) => {
-    setSelectedId(nodeId);
-    const sim = simNodesRef.current.find((n) => n.id === nodeId);
-    if (sim) {
-      setCamera((c) => ({ x: -sim.x, y: -sim.y, k: Math.max(c.k, 1.15) }));
-      onInspect({
-        title: sim.label,
-        kind: sim.kind,
-        provenance: graph.is_demo ? "demo" : "live",
-        summary: `Cluster: ${sim.cluster} · Provenance node (${sim.kind})`,
-        fields: sim.metadata,
-      });
-    }
-  };
-
-  useEffect(() => {
-    if (focusNodeId) {
-      focusOnNode(focusNodeId);
-    }
-  }, [focusNodeId]);
-
-  const toggleFullscreen = async () => {
-    if (!containerRef.current) return;
-    if (document.fullscreenElement) {
-      await document.exitFullscreen();
-    } else {
-      await containerRef.current.requestFullscreen();
-    }
-  };
-
-  const pickNodeAt = (clientX: number, clientY: number) => {
+  const hitTestNode = (clientX: number, clientY: number): SimNode | null => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const mx = clientX - rect.left;
-    const my = clientY - rect.top;
-    for (let i = simNodesRef.current.length - 1; i >= 0; i--) {
-      const n = simNodesRef.current[i];
-      const persp = perspective3D ? 1 / (1 - n.z * 0.0025) : 1;
-      const sx = rect.width / 2 + (n.x * persp + camera.x) * camera.k;
-      const sy = rect.height / 2 + (n.y * persp + camera.y) * camera.k;
-      if (Math.hypot(mx - sx, my - sy) <= Math.max(8, n.radius + 4)) {
-        return n;
+    const cam = cameraRef.current;
+    const x = (clientX - rect.left - rect.width / 2 - cam.panX) / cam.zoom;
+    const y = (clientY - rect.top - rect.height / 2 - cam.panY) / cam.zoom;
+
+    let closest: SimNode | null = null;
+    let bestD = Infinity;
+    for (const n of simNodesRef.current) {
+      const d = Math.hypot(n.x - x, n.y - y);
+      if (d <= n.radius + 8 && d < bestD) {
+        bestD = d;
+        closest = n;
       }
     }
-    return null;
+    return closest;
+  };
+
+  const handleResetView = () => {
+    cameraRef.current = { panX: 0, panY: 0, zoom: 1 };
+    setZoom(1);
   };
 
   return (
     <div
-      ref={containerRef}
-      className="relative flex h-[calc(100vh-3.5rem)] min-h-[560px] flex-col lg:flex-row overflow-hidden bg-[#05070B]"
+      className={`flex h-full min-h-0 w-full overflow-hidden ${
+        fullscreen ? "fixed inset-0 z-50" : ""
+      }`}
+      style={{ backgroundColor: "var(--bg)" }}
     >
-      {/* Mobile Filter Toggle Bar */}
-      <div className="flex items-center justify-between border-b border-slate-800 bg-[#090E17] px-3 py-2 lg:hidden">
-        <button
-          type="button"
-          onClick={() => setMobileFiltersOpen((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded border border-slate-700 px-2.5 py-1 font-mono text-xs text-slate-200"
+      {/* Left Collapsible Filter Sidebar */}
+      {filterPanelOpen && (
+        <aside
+          aria-label="Graph filters"
+          className="hidden md:flex w-[240px] shrink-0 flex-col min-h-0"
+          style={{
+            backgroundColor: "var(--surface)",
+            borderRight: "1px solid var(--border)",
+          }}
         >
-          <Filter className="h-3.5 w-3.5 text-cyan-400" />
-          Filters & Nodes ({filteredData.nodes.length})
-        </button>
-        <ProvenanceBadge kind={graph.is_demo ? "DEMO" : "LIVE"} />
-      </div>
-
-      {/* Left Sidebar Panel */}
-      <aside
-        className={`${
-          mobileFiltersOpen ? "flex" : "hidden"
-        } lg:flex w-full lg:w-72 shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-slate-800/80 bg-[#080C13] p-3.5 space-y-3 overflow-y-auto`}
-      >
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-slate-100">
-              Provenance Explorer
-            </h2>
-            <p className="text-[10px] text-slate-500">
-              Document-chunk provenance (not entity GraphRAG)
-            </p>
-          </div>
-          <ProvenanceBadge kind={graph.is_demo ? "DEMO" : "LIVE"} />
-        </div>
-
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search nodes..."
-            aria-label="Search provenance nodes"
-            className="w-full rounded-lg border border-slate-800 bg-[#05070B] py-1.5 pl-8 pr-2.5 font-mono text-xs text-slate-100 outline-none focus:border-cyan-500/50"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-            Cluster Isolation
-          </label>
-          <select
-            value={selectedCluster}
-            aria-label="Cluster isolation filter"
-            onChange={(e) => setSelectedCluster(e.target.value)}
-            className="w-full rounded-lg border border-slate-800 bg-[#05070B] px-2.5 py-1.5 font-mono text-xs text-slate-200"
+          <div
+            className="flex h-10 shrink-0 items-center justify-between px-3 text-[12px] font-medium"
+            style={{
+              borderBottom: "1px solid var(--border)",
+              color: "var(--text-primary)",
+            }}
           >
-            {clusters.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-            Node Types
+            <span className="inline-flex items-center gap-1.5">
+              <Filter className="h-3.5 w-3.5" style={{ color: "var(--accent-primary)" }} />
+              Filters
+            </span>
+            <span className="font-mono text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+              {filteredData.nodes.length}/{graph.nodes.length}
+            </span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {(Object.keys(visibleKinds) as NodeKind[]).map((kind) => (
-              <button
-                key={kind}
-                type="button"
-                onClick={() => setVisibleKinds((prev) => ({ ...prev, [kind]: !prev[kind] }))}
-                className={`rounded border px-2 py-0.5 font-mono text-[10px] transition ${
-                  visibleKinds[kind]
-                    ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
-                    : "border-slate-800 bg-slate-950 text-slate-500"
-                }`}
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-4 text-[12px]">
+            <div>
+              <label
+                className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider"
+                style={{ color: "var(--text-tertiary)" }}
               >
-                {kind}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="space-y-1">
-          <div className="flex justify-between font-mono text-[10px] text-slate-400">
-            <span>GRAPH DENSITY</span>
-            <span>{density}%</span>
-          </div>
-          <input
-            type="range"
-            min={15}
-            max={100}
-            value={density}
-            aria-label="Graph density"
-            onChange={(e) => setDensity(Number(e.target.value))}
-            className="w-full accent-cyan-400"
-          />
-        </div>
-
-        <div className="space-y-1.5 font-mono text-[11px] text-slate-300">
-          <label className="flex items-center justify-between">
-            <span>Show Edges</span>
-            <input
-              type="checkbox"
-              checked={showEdges}
-              onChange={(e) => setShowEdges(e.target.checked)}
-              className="accent-cyan-400"
-            />
-          </label>
-          <label className="flex items-center justify-between">
-            <span>Low-Perf Mode</span>
-            <input
-              type="checkbox"
-              checked={appearance.lowPerfMode}
-              onChange={onToggleLowPerf}
-              className="accent-cyan-400"
-            />
-          </label>
-        </div>
-
-        <div className="flex-1 overflow-y-auto border-t border-slate-800/80 pt-2">
-          <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">
-            Nodes ({filteredData.nodes.length} / {graph.nodes.length})
-          </div>
-          <div className="space-y-1">
-            {filteredData.nodes.slice(0, 60).map((n) => (
-              <button
-                key={n.id}
-                type="button"
-                onClick={() => focusOnNode(n.id)}
-                className={`flex w-full items-center justify-between rounded px-2 py-1 text-left font-mono text-[11px] transition ${
-                  selectedId === n.id
-                    ? "bg-cyan-500/15 text-cyan-200"
-                    : "text-slate-300 hover:bg-slate-800/60"
-                }`}
+                Search nodes
+              </label>
+              <div
+                className="flex items-center gap-1.5 rounded-[6px] px-2.5 py-1.5"
+                style={{
+                  backgroundColor: "var(--bg)",
+                  border: "1px solid var(--border)",
+                }}
               >
-                <span className="truncate">{n.label}</span>
-                <span className="ml-2 shrink-0 text-[9px] text-slate-500">{n.kind}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </aside>
-
-      {/* Center Graph Workspace */}
-      <main className="relative flex-1 overflow-hidden bg-[#05070B]">
-        {/* Top Floating Controls */}
-        <div className="pointer-events-none absolute left-3 right-3 top-3 z-20 flex flex-wrap items-center justify-between gap-2">
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-800 bg-[#090E17]/90 p-1 backdrop-blur-sm">
-            <button
-              type="button"
-              onClick={() => setTableMode((v) => !v)}
-              className="inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[11px] text-slate-200 hover:bg-slate-800"
-            >
-              <Table2 className="h-3.5 w-3.5 text-cyan-400" />
-              {tableMode ? "Graph View" : "Table View"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setPerspective3D((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[11px] ${
-                perspective3D ? "bg-purple-500/20 text-purple-200" : "text-slate-300 hover:bg-slate-800"
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              {perspective3D ? "3D Depth" : "2D Flat"}
-            </button>
-            <button
-              type="button"
-              aria-label="Zoom in graph"
-              onClick={() => setCamera((c) => ({ ...c, k: Math.min(2.6, c.k + 0.18) }))}
-              className="rounded p-1 text-slate-300 hover:bg-slate-800"
-            >
-              <ZoomIn className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label="Zoom out graph"
-              onClick={() => setCamera((c) => ({ ...c, k: Math.max(0.32, c.k - 0.18) }))}
-              className="rounded p-1 text-slate-300 hover:bg-slate-800"
-            >
-              <ZoomOut className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setCamera({ x: 0, y: 0, k: 0.72 })}
-              className="inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[11px] text-slate-300 hover:bg-slate-800"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset
-            </button>
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              className="inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[11px] text-slate-300 hover:bg-slate-800"
-            >
-              {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-              Fullscreen
-            </button>
-          </div>
-
-          {activeQueryLabel && (
-            <div className="pointer-events-auto rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] text-amber-200">
-              Query Highlight: {activeQueryLabel}
+                <Search className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-tertiary)" }} />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Filter by label or id..."
+                  className="w-full bg-transparent text-[12px] outline-none"
+                  style={{ color: "var(--text-primary)" }}
+                />
+              </div>
             </div>
-          )}
+
+            <div>
+              <label
+                className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                Cluster
+              </label>
+              <select
+                value={selectedCluster}
+                onChange={(e) => setSelectedCluster(e.target.value)}
+                className="w-full rounded-[6px] px-2.5 py-1.5 text-[12px]"
+                style={{
+                  backgroundColor: "var(--bg)",
+                  border: "1px solid var(--border)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                {clusters.map((c) => (
+                  <option key={c} value={c}>
+                    {c === "all" ? "All clusters" : c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div
+                className="mb-1.5 text-[11px] font-medium uppercase tracking-wider"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                Node types
+              </div>
+              <div className="space-y-1.5">
+                {(Object.keys(NODE_KIND_LABELS) as NodeKind[]).map((kind) => (
+                  <label
+                    key={kind}
+                    className="flex items-center justify-between gap-2 cursor-pointer rounded-[6px] px-2 py-1"
+                    style={{
+                      backgroundColor: visibleKinds[kind] ? "var(--bg)" : "transparent",
+                    }}
+                  >
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={visibleKinds[kind]}
+                        style={{ accentColor: "var(--accent-primary)" }}
+                        onChange={(e) =>
+                          setVisibleKinds((prev) => ({ ...prev, [kind]: e.target.checked }))
+                        }
+                      />
+                      <span style={{ color: "var(--text-primary)" }}>
+                        {NODE_KIND_LABELS[kind]}
+                      </span>
+                    </span>
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{
+                        backgroundColor: GRAPH_NODE_COLORS[kind],
+                        boxShadow: `0 0 6px ${GRAPH_NODE_COLORS[kind]}`,
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between text-[11px]">
+                <span
+                  className="font-medium uppercase tracking-wider"
+                  style={{ color: "var(--text-tertiary)" }}
+                >
+                  Density cap
+                </span>
+                <span className="font-mono" style={{ color: "var(--text-primary)" }}>
+                  {densityLimit}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={10}
+                max={Math.max(50, graph.nodes.length)}
+                value={densityLimit}
+                style={{ accentColor: "var(--accent-primary)" }}
+                onChange={(e) => setDensityLimit(Number(e.target.value))}
+                className="w-full"
+              />
+            </div>
+
+            <label className="flex items-center justify-between gap-2 cursor-pointer pt-1">
+              <span style={{ color: "var(--text-secondary)" }}>Low-perf mode</span>
+              <input
+                type="checkbox"
+                checked={appearance.lowPerfMode}
+                style={{ accentColor: "var(--accent-primary)" }}
+                onChange={onToggleLowPerf}
+              />
+            </label>
+          </div>
+        </aside>
+      )}
+
+      {/* Center Dotted Graph Canvas / Table View */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {/* Compact Graph Toolbar */}
+        <div
+          className="flex h-10 shrink-0 items-center justify-between gap-2 px-3"
+          style={{
+            backgroundColor: "var(--surface)",
+            borderBottom: "1px solid var(--border)",
+          }}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFilterPanelOpen((v) => !v)}
+              aria-label={filterPanelOpen ? "Hide filters" : "Show filters"}
+              className="hidden md:inline-flex rounded-[6px] p-1"
+              style={{
+                backgroundColor: "var(--bg)",
+                border: "1px solid var(--border)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              {filterPanelOpen ? (
+                <PanelLeftClose className="h-3.5 w-3.5" />
+              ) : (
+                <PanelLeftOpen className="h-3.5 w-3.5" />
+              )}
+            </button>
+            <h1
+              className="truncate text-[13px] font-medium"
+              style={{ color: "var(--text-primary)" }}
+            >
+              Provenance explorer
+            </h1>
+            <span
+              className="hidden sm:inline font-mono text-[11px]"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              {filteredData.nodes.length} nodes · {filteredData.edges.length} edges
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {!tableView && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Zoom out"
+                  onClick={() => setZoom((z) => Math.max(0.4, Number((z - 0.15).toFixed(2))))}
+                  className="rounded-[6px] p-1"
+                  style={{
+                    backgroundColor: "var(--bg)",
+                    border: "1px solid var(--border)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <span
+                  className="w-10 text-center font-mono text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  aria-label="Zoom in"
+                  onClick={() => setZoom((z) => Math.min(2.6, Number((z + 0.15).toFixed(2))))}
+                  className="rounded-[6px] p-1"
+                  style={{
+                    backgroundColor: "var(--bg)",
+                    border: "1px solid var(--border)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Reset view"
+                  onClick={handleResetView}
+                  className="rounded-[6px] p-1"
+                  style={{
+                    backgroundColor: "var(--bg)",
+                    border: "1px solid var(--border)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setTableView((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px]"
+              style={{
+                backgroundColor: tableView ? "var(--surface-secondary)" : "var(--bg)",
+                border: "1px solid var(--border)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <Table2 className="h-3.5 w-3.5" />
+              <span>Table View</span>
+            </button>
+
+            <button
+              type="button"
+              aria-label={fullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+              onClick={() => setFullscreen((v) => !v)}
+              className="rounded-[6px] p-1"
+              style={{
+                backgroundColor: "var(--bg)",
+                border: "1px solid var(--border)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              {fullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              aria-label={inspectorOpen ? "Hide node inspector" : "Show node inspector"}
+              onClick={() => setInspectorOpen((v) => !v)}
+              className="hidden md:inline-flex rounded-[6px] p-1"
+              style={{
+                backgroundColor: "var(--bg)",
+                border: "1px solid var(--border)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              {inspectorOpen ? (
+                <PanelRightClose className="h-3.5 w-3.5" />
+              ) : (
+                <PanelRightOpen className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
         </div>
 
-        {tableMode ? (
-          <div className="h-full overflow-auto p-4 pt-16">
-            <table className="w-full border-collapse font-mono text-xs">
-              <thead>
-                <tr className="border-b border-slate-800 text-left text-slate-400">
-                  <th className="py-2 pr-4">Label</th>
-                  <th className="py-2 pr-4">Kind</th>
-                  <th className="py-2 pr-4">Cluster</th>
-                  <th className="py-2">Provenance ID</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredData.nodes.map((n) => (
-                  <tr
-                    key={n.id}
-                    onClick={() => focusOnNode(n.id)}
-                    className="cursor-pointer border-b border-slate-900 text-slate-200 hover:bg-slate-900/60"
-                  >
-                    <td className="py-1.5 pr-4">{n.label}</td>
-                    <td className="py-1.5 pr-4 text-cyan-300">{n.kind}</td>
-                    <td className="py-1.5 pr-4">{n.cluster}</td>
-                    <td className="py-1.5 text-slate-500">{n.id}</td>
+        {/* Canvas or Accessible Table View */}
+        {tableView ? (
+          <div className="min-h-0 flex-1 overflow-auto p-4">
+            <div
+              className="overflow-hidden rounded-[8px]"
+              style={{
+                backgroundColor: "var(--surface)",
+                border: "1px solid var(--border)",
+              }}
+            >
+              <table className="w-full text-left text-[12px]">
+                <thead
+                  style={{
+                    backgroundColor: "var(--surface-secondary)",
+                    borderBottom: "1px solid var(--border)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Node</th>
+                    <th className="px-3 py-2 font-medium">Type</th>
+                    <th className="px-3 py-2 font-medium">Cluster</th>
+                    <th className="px-3 py-2 font-medium text-right">Connections</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {filteredData.nodes.map((node) => {
+                    const active = node.id === selectedNodeId;
+                    return (
+                      <tr
+                        key={node.id}
+                        onClick={() => {
+                          setSelectedNodeId(node.id);
+                          setInspectorOpen(true);
+                          onInspect({
+                            kind: "node",
+                            title: node.label,
+                            provenance: graph.is_demo ? "demo" : "live",
+                            summary: `${NODE_KIND_LABELS[node.kind]} · ${node.cluster ?? "root"}`,
+                            fields: {
+                              id: node.id,
+                              kind: node.kind,
+                              cluster: node.cluster,
+                            },
+                          });
+                        }}
+                        className="cursor-pointer transition-colors"
+                        style={{
+                          backgroundColor: active ? "var(--surface-secondary)" : "transparent",
+                          borderBottom: "1px solid var(--border)",
+                        }}
+                      >
+                        <td className="px-3 py-2 font-medium" style={{ color: "var(--text-primary)" }}>
+                          {node.label}
+                        </td>
+                        <td className="px-3 py-2" style={{ color: "var(--text-secondary)" }}>
+                          {NODE_KIND_LABELS[node.kind]}
+                        </td>
+                        <td
+                          className="px-3 py-2 font-mono text-[11px]"
+                          style={{ color: "var(--text-tertiary)" }}
+                        >
+                          {node.cluster ?? "—"}
+                        </td>
+                        <td
+                          className="px-3 py-2 text-right font-mono"
+                          style={{ color: "var(--text-primary)" }}
+                        >
+                          {degreeMap.get(node.id) ?? 0}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         ) : (
-          <canvas
-            ref={canvasRef}
-            className="h-full w-full cursor-grab active:cursor-grabbing"
+          <div
+            ref={containerRef}
+            className="relative min-h-0 flex-1 overflow-hidden select-none"
+            style={{
+              backgroundColor: "#050505",
+              backgroundImage: "radial-gradient(rgba(31, 41, 55, 0.15) 1px, transparent 1px)",
+              backgroundSize: "20px 20px",
+            }}
             onWheel={(e) => {
+              e.preventDefault();
               const delta = e.deltaY < 0 ? 0.1 : -0.1;
-              setCamera((c) => ({
-                ...c,
-                k: Math.max(0.32, Math.min(2.6, Number((c.k + delta).toFixed(2)))),
-              }));
+              setZoom((z) => Math.max(0.4, Math.min(2.6, Number((z + delta).toFixed(2)))));
             }}
-            onPointerDown={(e) => {
-              const hit = pickNodeAt(e.clientX, e.clientY);
-              if (hit) {
-                focusOnNode(hit.id);
-                return;
-              }
-              dragRef.current = { active: true, x: e.clientX, y: e.clientY };
+            onMouseDown={(e) => {
+              dragRef.current = {
+                active: true,
+                lastX: e.clientX,
+                lastY: e.clientY,
+                moved: false,
+              };
             }}
-            onPointerMove={(e) => {
+            onMouseMove={(e) => {
               if (dragRef.current.active) {
-                const dx = (e.clientX - dragRef.current.x) / camera.k;
-                const dy = (e.clientY - dragRef.current.y) / camera.k;
-                setCamera((c) => ({ ...c, x: c.x + dx, y: c.y + dy }));
-                dragRef.current.x = e.clientX;
-                dragRef.current.y = e.clientY;
+                const dx = e.clientX - dragRef.current.lastX;
+                const dy = e.clientY - dragRef.current.lastY;
+                if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+                  dragRef.current.moved = true;
+                }
+                dragRef.current.lastX = e.clientX;
+                dragRef.current.lastY = e.clientY;
+                cameraRef.current.panX += dx;
+                cameraRef.current.panY += dy;
+                // Trigger subtle re-render via hovered state toggle is avoided; draw on RAF/next
+                const hit = hitTestNode(e.clientX, e.clientY);
+                setHoveredNodeId(hit?.id ?? null);
                 return;
               }
-              const hit = pickNodeAt(e.clientX, e.clientY);
-              setHoverId(hit ? hit.id : null);
+              const hit = hitTestNode(e.clientX, e.clientY);
+              setHoveredNodeId(hit?.id ?? null);
             }}
-            onPointerUp={() => {
+            onMouseUp={(e) => {
+              const wasMoved = dragRef.current.moved;
               dragRef.current.active = false;
+              if (!wasMoved) {
+                const hit = hitTestNode(e.clientX, e.clientY);
+                if (hit) {
+                  setSelectedNodeId(hit.id);
+                  setInspectorOpen(true);
+                  onInspect({
+                    kind: "node",
+                    title: hit.label,
+                    provenance: graph.is_demo ? "demo" : "live",
+                    summary: `${NODE_KIND_LABELS[hit.kind]} · ${hit.cluster ?? "root"}`,
+                    fields: {
+                      id: hit.id,
+                      kind: hit.kind,
+                      cluster: hit.cluster,
+                    },
+                  });
+                }
+              }
             }}
-          />
-        )}
+            onMouseLeave={() => {
+              dragRef.current.active = false;
+              setHoveredNodeId(null);
+            }}
+          >
+            <canvas ref={canvasRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
 
-        {/* Bottom Legend & Minimap */}
-        {!tableMode && (
-          <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-end justify-between gap-2">
-            <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-[#090E17]/90 px-3 py-1.5 font-mono text-[10px] text-slate-300 backdrop-blur-sm">
-              <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-cyan-400" /> Document Hub
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-sky-500" /> Chunk / Rev
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-purple-500" /> RSI Config
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-amber-400" /> Query / Cited
-              </span>
-            </div>
+            {/* Compact Active Query Badge */}
+            {effectiveQueryLabel && (
+              <div
+                className="pointer-events-none absolute left-3 top-3 max-w-md truncate rounded-full px-3 py-1 text-[11px]"
+                style={{
+                  backgroundColor: "rgba(0, 0, 0, 0.75)",
+                  border: "1px solid rgba(245, 158, 11, 0.45)",
+                  color: "#E2E8F0",
+                }}
+              >
+                Query highlight:{" "}
+                <span style={{ color: "#FFFFFF" }}>{effectiveQueryLabel}</span>
+              </div>
+            )}
 
-            <div className="pointer-events-auto hidden sm:flex items-center gap-2 rounded-lg border border-slate-800 bg-[#090E17]/90 px-2.5 py-1.5 font-mono text-[10px] text-slate-400">
-              <Compass className="h-3.5 w-3.5 text-cyan-400" />
-              <span>Zoom {(camera.k * 100).toFixed(0)}%</span>
-              <span>·</span>
-              <span>Hops: {expandHops}</span>
-            </div>
-          </div>
-        )}
-      </main>
-
-      {/* Right Contextual Node Inspector */}
-      <aside className="w-full lg:w-72 shrink-0 border-t lg:border-t-0 lg:border-l border-slate-800/80 bg-[#080C13] p-3.5 overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-slate-100">
-            Node Inspector
-          </h3>
-          {selectedNode && (
-            <button
-              type="button"
-              onClick={() => setExpandHops((h) => (h === 1 ? 2 : 1))}
-              className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] text-cyan-200"
+            {/* Compact Glowing Circular Legend */}
+            <div
+              className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-3 rounded-full px-3 py-1.5 text-[11px]"
+              style={{
+                backgroundColor: "rgba(0, 0, 0, 0.75)",
+                border: "1px solid rgba(255, 255, 255, 0.14)",
+                color: "#CBD5E1",
+              }}
             >
-              <GitFork className="h-3 w-3" />
-              Expand {expandHops === 1 ? "2-Hop" : "1-Hop"}
-            </button>
-          )}
-        </div>
-
-        {selectedNode ? (
-          <div className="mt-3 space-y-3">
-            <div className="rounded-lg border border-slate-800 bg-[#05070B] p-2.5">
-              <div className="font-mono text-xs font-semibold text-cyan-200">
-                {selectedNode.label}
-              </div>
-              <div className="mt-0.5 font-mono text-[10px] text-slate-400">
-                {selectedNode.kind} · cluster: {selectedNode.cluster}
-              </div>
-            </div>
-            <div className="space-y-1 rounded-lg border border-slate-800 bg-[#05070B] p-2.5 font-mono text-[11px]">
-              {Object.entries(selectedNode.metadata).map(([k, v]) => (
-                <div key={k} className="flex justify-between gap-2">
-                  <span className="text-slate-500">{k}</span>
-                  <span className="truncate text-slate-200">{String(v ?? "null")}</span>
-                </div>
+              {(
+                [
+                  ["document", "Doc"],
+                  ["revision", "Rev"],
+                  ["chunk", "Chunk"],
+                  ["embedding", "Embed"],
+                  ["config_version", "Config"],
+                  ["query", "Query"],
+                ] as [NodeKind, string][]
+              ).map(([kind, label]) => (
+                <span key={kind} className="inline-flex items-center gap-1.5">
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{
+                      backgroundColor: GRAPH_NODE_COLORS[kind],
+                      boxShadow: `0 0 6px ${GRAPH_NODE_COLORS[kind]}`,
+                    }}
+                  />
+                  {label}
+                </span>
               ))}
             </div>
           </div>
-        ) : (
-          <p className="mt-3 text-xs leading-relaxed text-slate-400">
-            Select a node in the graph or hierarchy to inspect its provenance, token spans,
-            neighbor expansion, and connected edges.
-          </p>
         )}
-      </aside>
+      </div>
+
+      {/* Right Collapsible Node Inspector */}
+      {inspectorOpen && (
+        <aside
+          aria-label="Node inspector"
+          className="hidden md:flex w-[290px] shrink-0 flex-col min-h-0"
+          style={{
+            backgroundColor: "var(--surface)",
+            borderLeft: "1px solid var(--border)",
+          }}
+        >
+          <div
+            className="flex h-10 shrink-0 items-center justify-between px-3 text-[12px] font-medium"
+            style={{
+              borderBottom: "1px solid var(--border)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <span>Node inspector</span>
+            {selectedNode && (
+              <span
+                className="rounded-[4px] px-1.5 py-0.5 font-mono text-[10px]"
+                style={{
+                  backgroundColor: "var(--surface-secondary)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                {NODE_KIND_LABELS[selectedNode.kind]}
+              </span>
+            )}
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3 text-[12px]">
+            {selectedNode ? (
+              <>
+                <div
+                  className="rounded-[8px] p-3 space-y-1.5"
+                  style={{
+                    backgroundColor: "var(--bg)",
+                    border: "1px solid var(--border)",
+                  }}
+                >
+                  <div className="font-medium text-[13px]" style={{ color: "var(--text-primary)" }}>
+                    {selectedNode.label}
+                  </div>
+                  <div className="font-mono text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                    {selectedNode.id}
+                  </div>
+                  {selectedNode.cluster && (
+                    <div className="pt-1 text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                      Cluster:{" "}
+                      <span className="font-mono" style={{ color: "var(--text-primary)" }}>
+                        {selectedNode.cluster}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {selectedNode.metadata && Object.keys(selectedNode.metadata).length > 0 && (
+                  <div
+                    className="rounded-[8px] p-3 space-y-1.5"
+                    style={{
+                      backgroundColor: "var(--bg)",
+                      border: "1px solid var(--border)",
+                    }}
+                  >
+                    <div
+                      className="text-[11px] font-medium uppercase tracking-wider"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      Metadata
+                    </div>
+                    {Object.entries(selectedNode.metadata).map(([k, v]) => (
+                      <div key={k} className="flex justify-between gap-2 text-[11px]">
+                        <span style={{ color: "var(--text-secondary)" }}>{k}</span>
+                        <span
+                          className="truncate font-mono"
+                          style={{ color: "var(--text-primary)" }}
+                        >
+                          {String(v)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <div
+                    className="text-[11px] font-medium uppercase tracking-wider"
+                    style={{ color: "var(--text-tertiary)" }}
+                  >
+                    Connected ({selectedNeighbors.length})
+                  </div>
+                  {selectedNeighbors.length > 0 ? (
+                    selectedNeighbors.map(({ node, relation }, idx) => (
+                      <button
+                        key={`${node.id}-${idx}`}
+                        type="button"
+                        onClick={() => setSelectedNodeId(node.id)}
+                        className="flex w-full items-center justify-between gap-2 rounded-[6px] px-2.5 py-1.5 text-left transition-colors"
+                        style={{
+                          backgroundColor: "var(--bg)",
+                          border: "1px solid var(--border)",
+                        }}
+                      >
+                        <span
+                          className="truncate font-medium"
+                          style={{ color: "var(--text-primary)" }}
+                        >
+                          {node.label}
+                        </span>
+                        <span
+                          className="shrink-0 font-mono text-[10px]"
+                          style={{ color: "var(--text-tertiary)" }}
+                        >
+                          {relation}
+                        </span>
+                      </button>
+                    ))
+                  ) : (
+                    <div className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                      No connected edges in current view.
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div
+                className="rounded-[8px] p-4 text-center text-[12px]"
+                style={{
+                  backgroundColor: "var(--bg)",
+                  border: "1px solid var(--border)",
+                  color: "var(--text-tertiary)",
+                }}
+              >
+                Click any node on the graph or table to inspect its provenance.
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

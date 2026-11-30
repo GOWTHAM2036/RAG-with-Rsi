@@ -1,6 +1,9 @@
 import { DEMO_PROVENANCE_GRAPH } from "./data/demoCorpus";
+import rawDemoDataset from "./demo/runs.json";
 import type {
   ConfigurationVersion,
+  DemoDataset,
+  DemoRecordedRun,
   DocumentInfo,
   EmbeddingJob,
   IngestResult,
@@ -18,6 +21,8 @@ import type {
   StoredChunk,
   VersionInfo,
 } from "./types";
+
+export const DEMO_DATASET = rawDemoDataset as DemoDataset;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -284,5 +289,121 @@ export const api = {
     }
   },
 };
+
+export function toRagResponse(run: DemoRecordedRun): RAGResponse {
+  return {
+    answer: run.answer,
+    status: "answered",
+    admission_outcome: "admitted",
+    citations: run.citations.map((c) => ({
+      citation_number: c.citation_number,
+      evidence_id: `ev-${run.id}-${c.citation_number}`,
+      document_id: c.document_id,
+      version: 1,
+      chunk_id: c.chunk_id,
+      source_id: c.doc_name,
+      excerpt: c.snippet,
+    })),
+    limitations: [],
+    retrieval_mode: run.retrieval_mode,
+    effective_retrieval_mode: run.retrieval_mode,
+    degraded: false,
+    degradation_reason: null,
+    trace_id: run.trace_id,
+    strategy_mode: run.strategy,
+    metrics: {
+      total_latency_ms: run.total_latency_ms,
+      config_version: run.config_version,
+      stage_latencies: run.stage_latencies,
+    },
+  };
+}
+
+export function findMatchingDemoRun(question: string): DemoRecordedRun {
+  const normalized = question.trim().toLowerCase();
+  if (!normalized) return DEMO_DATASET.runs[0];
+  const exact = DEMO_DATASET.runs.find((r) => r.query.toLowerCase() === normalized);
+  if (exact) return exact;
+
+  const tokens = normalized.split(/\s+/).filter((t) => t.length > 2);
+  let best = DEMO_DATASET.runs[0];
+  let bestScore = -1;
+  for (const run of DEMO_DATASET.runs) {
+    const haystack = `${run.query} ${run.answer}`.toLowerCase();
+    const score = tokens.reduce((acc, tok) => (haystack.includes(tok) ? acc + 1 : acc), 0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = run;
+    }
+  }
+  return best;
+}
+
+function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export async function streamDemoRun(
+  run: DemoRecordedRun,
+  onEvent: (ev: RAGStreamEvent) => void,
+  signal?: AbortSignal,
+  onAnswerToken?: (partialAnswer: string) => void
+): Promise<void> {
+  const stages: Array<{ event: string; detail: string; delay: number }> = [
+    { event: "query", detail: "Validated query & budget", delay: 60 },
+    { event: "analysis", detail: `Strategy: ${run.strategy}`, delay: 70 },
+    { event: "embedding", detail: "qwen3-embedding:0.6b", delay: 80 },
+    { event: "dense_bm25", detail: `${run.retrieved_chunks.length} candidates`, delay: 90 },
+    { event: "rrf_fusion", detail: "rrf_k=60", delay: 60 },
+    { event: "context", detail: "Packed 4096-token window", delay: 60 },
+    { event: "generating", detail: run.config_version, delay: 80 },
+  ];
+
+  for (const st of stages) {
+    await waitMs(st.delay, signal);
+    onEvent({ event: st.event, trace_id: run.trace_id, detail: st.detail });
+  }
+
+  // Simulate smooth word-chunk streaming for the recorded answer
+  if (onAnswerToken) {
+    const words = run.answer.split(" ");
+    const step = Math.max(2, Math.ceil(words.length / 14));
+    for (let i = step; i <= words.length; i += step) {
+      await waitMs(35, signal);
+      onAnswerToken(words.slice(0, i).join(" "));
+    }
+    onAnswerToken(run.answer);
+  }
+
+  if (run.reflection_enabled) {
+    await waitMs(70, signal);
+    onEvent({ event: "reflection", trace_id: run.trace_id, detail: "1-cycle check" });
+  }
+
+  await waitMs(55, signal);
+  onEvent({ event: "verifying", trace_id: run.trace_id, detail: `${run.citations.length} citations` });
+
+  await waitMs(45, signal);
+  onEvent({
+    event: "completed",
+    trace_id: run.trace_id,
+    detail: `${run.total_latency_ms} ms`,
+    response: toRagResponse(run),
+  });
+}
 
 export { DEMO_PROVENANCE_GRAPH };

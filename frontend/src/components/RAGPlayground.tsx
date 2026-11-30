@@ -350,15 +350,15 @@ export function RAGPlayground({
   };
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] min-h-[580px] flex-col lg:flex-row overflow-hidden bg-[#05070B]">
+    <div className="flex h-[calc(100vh-3.5rem)] min-h-[580px] flex-col lg:flex-row overflow-hidden bg-[var(--background)]">
       {/* Left Panel: Conversations & Config */}
-      <aside className="w-full lg:w-72 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-800/80 bg-[#080C13] p-3.5 flex flex-col gap-3 overflow-y-auto">
+      <aside className="w-full lg:w-72 shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--border)] bg-[var(--sidebar)] p-3.5 flex flex-col gap-3 overflow-y-auto">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="font-mono text-xs font-semibold uppercase tracking-wider text-slate-100">
+            <h1 className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
               RAG Playground
             </h1>
-            <p className="text-[10px] text-slate-500">Grounded conversational workbench</p>
+            <p className="text-[10px] text-[var(--text-muted)]">Grounded conversational workbench</p>
           </div>
           <ProvenanceBadge kind={isDemo ? "DEMO" : backendOnline ? "LIVE" : "UNAVAILABLE"} />
         </div>
@@ -366,7 +366,7 @@ export function RAGPlayground({
         <button
           type="button"
           onClick={createConversation}
-          className="flex items-center justify-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/12 px-3 py-1.5 font-mono text-xs text-cyan-200 hover:bg-cyan-500/20"
+          className="flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--selected)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--selected)]"
         >
           <Plus className="h-3.5 w-3.5" />
           New Conversation
@@ -378,8 +378,8 @@ export function RAGPlayground({
               key={t.id}
               className={`flex items-center justify-between gap-1 rounded-lg border px-2 py-1.5 text-xs ${
                 t.id === activeThread?.id
-                  ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-100"
-                  : "border-slate-800/80 bg-[#05070B] text-slate-300"
+                  ? "border-[var(--border-strong)] bg-[var(--selected)] text-[var(--text-primary)]"
+                  : "border-[var(--border)] bg-[var(--background)] text-[var(--text-secondary)]"
               }`}
             >
               {renamingId === t.id ? (
@@ -418,7 +418,7 @@ export function RAGPlayground({
                   setRenamingId(t.id);
                   setRenameDraft(t.title);
                 }}
-                className="p-0.5 text-slate-500 hover:text-slate-200"
+                className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
                 <Edit3 className="h-3 w-3" />
               </button>
@@ -426,7 +426,7 @@ export function RAGPlayground({
                 type="button"
                 aria-label={`Remove ${t.title}`}
                 onClick={() => removeConversation(t.id)}
-                className="p-0.5 text-slate-500 hover:text-rose-300"
+                className="p-0.5 text-[var(--text-muted)] hover:text-rose-300"
               >
                 <Trash2 className="h-3 w-3" />
               </button>
@@ -435,14 +435,14 @@ export function RAGPlayground({
         </div>
 
         {/* Retrieval & Strategy Controls */}
-        <div className="space-y-2.5 border-t border-slate-800/80 pt-3 font-mono text-[11px]">
+        <div className="space-y-2.5 border-t border-[var(--border)] pt-3 font-mono text-[11px]">
           <div>
-            <label className="block text-[10px] uppercase text-slate-400">Retrieval Mode</label>
+            <label className="block text-[10px] uppercase text-[var(--text-secondary)]">Retrieval Mode</label>
             <select
               aria-label="Playground retrieval mode"
               value={retrievalMode}
               onChange={(e) => setRetrievalMode(e.target.value as "hybrid" | "sparse" | "dense")}
-              className="mt-1 w-full rounded-lg border border-slate-800 bg-[#05070B] px-2.5 py-1.5 text-slate-200"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[var(--text-primary)]"
             >
               <option value="hybrid">hybrid (Dense + BM25 + RRF)</option>
               <option value="sparse">sparse (BM25)</option>
@@ -451,12 +451,12 @@ export function RAGPlayground({
           </div>
 
           <div>
-            <label className="block text-[10px] uppercase text-slate-400">RAG Strategy</label>
+            <label className="block text-[10px] uppercase text-[var(--text-secondary)]">RAG Strategy</label>
             <select
               aria-label="Playground RAG strategy"
               value={strategy}
               onChange={(e) => setStrategy(e.target.value as "baseline" | "adaptive")}
-              className="mt-1 w-full rounded-lg border border-slate-800 bg-[#05070B] px-2.5 py-1.5 text-slate-200"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[var(--text-primary)]"
             >
               <option value="baseline">baseline</option>
               <option value="adaptive">adaptive</option>
@@ -464,14 +464,14 @@ export function RAGPlayground({
           </div>
 
           <div>
-            <label className="block text-[10px] uppercase text-slate-400">Reflection Mode</label>
+            <label className="block text-[10px] uppercase text-[var(--text-secondary)]">Reflection Mode</label>
             <select
               aria-label="Playground reflection mode"
               value={reflectionMode}
               onChange={(e) =>
                 setReflectionMode(e.target.value as "off" | "deterministic" | "semantic")
               }
-              className="mt-1 w-full rounded-lg border border-slate-800 bg-[#05070B] px-2.5 py-1.5 text-slate-200"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[var(--text-primary)]"
             >
               <option value="off">off</option>
               <option value="deterministic">deterministic</option>
@@ -480,12 +480,12 @@ export function RAGPlayground({
           </div>
 
           <div>
-            <label className="block text-[10px] uppercase text-slate-400">Document Scope</label>
+            <label className="block text-[10px] uppercase text-[var(--text-secondary)]">Document Scope</label>
             <select
               aria-label="Document scope"
               value={docScope}
               onChange={(e) => setDocScope(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-800 bg-[#05070B] px-2.5 py-1.5 text-slate-200"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[var(--text-primary)]"
             >
               <option value="all">All indexed documents ({availableDocs.length})</option>
               {availableDocs.map((d) => (
@@ -496,7 +496,7 @@ export function RAGPlayground({
             </select>
           </div>
 
-          <div className="rounded-lg border border-slate-800 bg-[#05070B] p-2.5 text-[10px] text-slate-400 space-y-1">
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 text-[10px] text-[var(--text-secondary)] space-y-1">
             <div>Context Budget: 4096 tokens</div>
             <div>
               Generation Model:{" "}
@@ -508,7 +508,7 @@ export function RAGPlayground({
       </aside>
 
       {/* Center Panel: Conversation Stream */}
-      <main className="flex flex-1 flex-col overflow-hidden bg-[#05070B]">
+      <main className="flex flex-1 flex-col overflow-hidden bg-[var(--background)]">
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {!isDemo && !backendOnline && (
             <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 font-mono text-xs text-amber-200">
@@ -524,11 +524,11 @@ export function RAGPlayground({
           )}
 
           {activeThread?.messages.length === 0 && (
-            <div className="mx-auto mt-12 max-w-lg rounded-xl border border-slate-800 bg-[#090E17] p-6 text-center space-y-2">
-              <h2 className="font-mono text-sm font-semibold text-slate-100">
+            <div className="mx-auto mt-12 max-w-lg rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center space-y-2">
+              <h2 className="font-mono text-sm font-semibold text-[var(--text-primary)]">
                 Grounded Research Workspace
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Ask questions across ingested revisions. Answers display verified citations,
                 partial-answer warnings, or abstention states.
               </p>
@@ -540,13 +540,13 @@ export function RAGPlayground({
               key={m.id}
               className={`rounded-xl border p-4 space-y-2.5 ${
                 m.role === "user"
-                  ? "ml-auto max-w-2xl border-cyan-500/30 bg-[#0A131E]"
+                  ? "ml-auto max-w-2xl border-[var(--border)] bg-[#0A131E]"
                   : m.resourceRejected
                     ? "border-rose-500/45 bg-rose-500/10"
-                    : "border-slate-800 bg-[#0B1018]"
+                    : "border-[var(--border)] bg-[var(--surface)]"
               }`}
             >
-              <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-slate-400">
+              <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--text-secondary)]">
                 <span>{m.role === "user" ? "RESEARCHER" : "EVORAG GROUNDED ENGINE"}</span>
                 <div className="flex items-center gap-2">
                   {m.isDemo && <ProvenanceBadge kind="DEMO" />}
@@ -554,7 +554,7 @@ export function RAGPlayground({
                     <button
                       type="button"
                       onClick={() => copyText(m.id, m.content)}
-                      className="inline-flex items-center gap-1 rounded border border-slate-700 px-1.5 py-0.5 text-slate-300 hover:border-cyan-500/40"
+                      className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-1.5 py-0.5 text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
                     >
                       {copiedMsgId === m.id ? (
                         <Check className="h-3 w-3 text-emerald-400" />
@@ -587,20 +587,20 @@ export function RAGPlayground({
                         .find((x) => x.role === "user");
                       if (prevUser) void submitQuestion(prevUser.content);
                     }}
-                    className="inline-flex items-center gap-1 rounded border border-slate-700 px-2 py-1 font-mono text-[11px] text-slate-200 hover:border-cyan-500/40"
+                    className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                   >
                     <RefreshCw className="h-3 w-3" />
                     Retry
                   </button>
                 </div>
               ) : (
-                <div className="space-y-2.5 text-sm leading-relaxed text-slate-200">
+                <div className="space-y-2.5 text-sm leading-relaxed text-[var(--text-primary)]">
                   {parseMarkdownBlocks(m.content).map((blk, bIdx) => {
                     if (blk.kind === "code") {
                       return (
                         <pre
                           key={bIdx}
-                          className="overflow-x-auto rounded-lg border border-slate-800 bg-[#05070B] p-3 font-mono text-xs text-cyan-200"
+                          className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 font-mono text-xs text-[var(--text-primary)]"
                         >
                           <code>{blk.content}</code>
                         </pre>
@@ -608,7 +608,7 @@ export function RAGPlayground({
                     }
                     if (blk.kind === "heading") {
                       return (
-                        <h3 key={bIdx} className="font-mono text-xs font-semibold text-cyan-200">
+                        <h3 key={bIdx} className="font-mono text-xs font-semibold text-[var(--text-primary)]">
                           {blk.content}
                         </h3>
                       );
@@ -630,7 +630,7 @@ export function RAGPlayground({
                       );
                     }
                     return (
-                      <p key={bIdx} className="text-sm text-slate-200">
+                      <p key={bIdx} className="text-sm text-[var(--text-primary)]">
                         {renderInlineMarkdown(blk.content, (cNum) => {
                           const found = m.response?.citations.find(
                             (c) => c.citation_number === cNum
@@ -651,14 +651,14 @@ export function RAGPlayground({
               )}
 
               {m.response?.status === "insufficient_evidence" && (
-                <div className="flex items-center gap-2 rounded-lg border border-purple-500/35 bg-purple-500/10 px-3 py-1.5 font-mono text-[11px] text-purple-200">
+                <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--selected)] px-3 py-1.5 font-mono text-[11px] text-[var(--text-primary)]">
                   <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
                   Abstained (Insufficient Evidence): Grounded threshold not met.
                 </div>
               )}
 
               {m.response && m.response.citations.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 border-t border-slate-800/80 pt-2">
+                <div className="flex flex-wrap gap-1.5 border-t border-[var(--border)] pt-2">
                   {m.response.citations.map((c) => (
                     <button
                       key={c.evidence_id}
@@ -680,8 +680,8 @@ export function RAGPlayground({
                       }}
                       className={`rounded border px-2 py-0.5 font-mono text-[10px] transition ${
                         selectedCitation?.evidence_id === c.evidence_id
-                          ? "border-cyan-400 bg-cyan-500/20 text-cyan-100"
-                          : "border-slate-700 bg-[#05070B] text-slate-300 hover:border-cyan-500/40"
+                          ? "border-[#AEC3B0] bg-[var(--selected)] text-[var(--text-primary)]"
+                          : "border-[var(--border)] bg-[var(--background)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
                       }`}
                     >
                       [{c.citation_number}] {c.source_id ?? c.document_id}
@@ -694,13 +694,13 @@ export function RAGPlayground({
         </div>
 
         {/* Stream Progress + Input Bar */}
-        <div className="border-t border-slate-800/80 bg-[#080C13] p-3 space-y-2">
+        <div className="border-t border-[var(--border)] bg-[var(--sidebar)] p-3 space-y-2">
           {loading && streamEvents.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {streamEvents.map((ev, i) => (
                 <span
                   key={i}
-                  className="rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] text-cyan-200"
+                  className="rounded border border-[var(--border)] bg-[var(--selected)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-primary)]"
                 >
                   {ev.event}
                 </span>
@@ -720,7 +720,7 @@ export function RAGPlayground({
               }}
               aria-label="Playground question input"
               placeholder="Ask a grounded question across indexed documents..."
-              className="flex-1 rounded-lg border border-slate-800 bg-[#05070B] px-3 py-2 text-xs text-slate-100 outline-none focus:border-cyan-500/60"
+              className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-cyan-500/60"
             />
             {loading ? (
               <button
@@ -736,7 +736,7 @@ export function RAGPlayground({
                 type="button"
                 onClick={() => void submitQuestion()}
                 disabled={!question.trim() || (!isDemo && !backendOnline)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 font-mono text-xs text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-45"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--selected)] px-3.5 py-2 font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--selected)] disabled:opacity-45"
               >
                 <Send className="h-3.5 w-3.5" />
                 Send
@@ -747,32 +747,32 @@ export function RAGPlayground({
       </main>
 
       {/* Right Panel: Execution & Citation Inspector */}
-      <aside className="w-full lg:w-80 shrink-0 border-t lg:border-t-0 lg:border-l border-slate-800/80 bg-[#080C13] p-3.5 space-y-4 overflow-y-auto">
+      <aside className="w-full lg:w-80 shrink-0 border-t lg:border-t-0 lg:border-l border-[var(--border)] bg-[var(--sidebar)] p-3.5 space-y-4 overflow-y-auto">
         <div>
-          <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-slate-100">
+          <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
             Execution & Citation Inspector
           </h2>
-          <p className="text-[10px] text-slate-500">
+          <p className="text-[10px] text-[var(--text-muted)]">
             Citation structural validity is distinct from semantic claim support.
           </p>
         </div>
 
         {selectedCitation ? (
-          <div className="rounded-xl border border-cyan-500/35 bg-[#05080F] p-3 space-y-2.5">
+          <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--sidebar)] p-3 space-y-2.5">
             <div className="flex items-center justify-between font-mono text-[11px]">
-              <span className="font-semibold text-cyan-200">
+              <span className="font-semibold text-[var(--text-primary)]">
                 Citation [{selectedCitation.citation_number}]
               </span>
               <span className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] text-emerald-300">
                 STRUCTURALLY VALID
               </span>
             </div>
-            <div className="space-y-1 font-mono text-[11px] text-slate-300">
+            <div className="space-y-1 font-mono text-[11px] text-[var(--text-secondary)]">
               <div>doc: {selectedCitation.source_id ?? selectedCitation.document_id}</div>
               <div>revision: v{selectedCitation.version ?? "—"}</div>
               <div>chunk: {selectedCitation.chunk_id}</div>
             </div>
-            <p className="rounded border border-slate-800 bg-[#090E17] p-2 text-[11px] text-slate-300">
+            <p className="rounded border border-[var(--border)] bg-[var(--surface)] p-2 text-[11px] text-[var(--text-secondary)]">
               {selectedCitation.excerpt}
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -785,9 +785,9 @@ export function RAGPlayground({
                     chunkId: selectedCitation.chunk_id,
                   })
                 }
-                className="inline-flex items-center gap-1 rounded border border-slate-700 px-2 py-1 font-mono text-[10px] text-slate-200 hover:border-cyan-500/40"
+                className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 font-mono text-[10px] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
               >
-                <FileText className="h-3 w-3 text-cyan-400" />
+                <FileText className="h-3 w-3 text-[var(--text-secondary)]" />
                 Open Document
               </button>
               <button
@@ -799,24 +799,24 @@ export function RAGPlayground({
                     nodeId: `chunk:${selectedCitation.chunk_id}`,
                   })
                 }
-                className="inline-flex items-center gap-1 rounded border border-slate-700 px-2 py-1 font-mono text-[10px] text-slate-200 hover:border-purple-500/40"
+                className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 font-mono text-[10px] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
               >
-                <Network className="h-3 w-3 text-purple-400" />
+                <Network className="h-3 w-3 text-[var(--text-secondary)]" />
                 Open Graph Node
               </button>
             </div>
           </div>
         ) : (
-          <div className="rounded-lg border border-slate-800 bg-[#05070B] p-3 text-xs text-slate-400">
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 text-xs text-[var(--text-secondary)]">
             Select any citation chip `[1]` in an answer to inspect chunk provenance and jump to its
             document or graph node.
           </div>
         )}
 
         {lastAssistantMsg?.response && (
-          <div className="rounded-xl border border-slate-800 bg-[#05080F] p-3 space-y-2 font-mono text-[11px]">
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--sidebar)] p-3 space-y-2 font-mono text-[11px]">
             <div className="flex items-center justify-between">
-              <span className="text-slate-400">TRACE METADATA</span>
+              <span className="text-[var(--text-secondary)]">TRACE METADATA</span>
               <button
                 type="button"
                 onClick={() =>
@@ -829,28 +829,28 @@ export function RAGPlayground({
                     lastAssistantMsg.response?.trace_id
                   )
                 }
-                className="inline-flex items-center gap-1 text-[10px] text-purple-300 hover:underline"
+                className="inline-flex items-center gap-1 text-[10px] text-[var(--text-secondary)] hover:underline"
               >
                 <Workflow className="h-3 w-3" />
                 Open Pipeline
               </button>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">trace_id</span>
-              <span className="truncate text-cyan-300">{lastAssistantMsg.response.trace_id}</span>
+              <span className="text-[var(--text-muted)]">trace_id</span>
+              <span className="truncate text-[var(--text-secondary)]">{lastAssistantMsg.response.trace_id}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">effective_mode</span>
-              <span className="text-slate-200">
+              <span className="text-[var(--text-muted)]">effective_mode</span>
+              <span className="text-[var(--text-primary)]">
                 {lastAssistantMsg.response.effective_retrieval_mode}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">admission</span>
-              <span className="text-slate-200">{lastAssistantMsg.response.admission_outcome}</span>
+              <span className="text-[var(--text-muted)]">admission</span>
+              <span className="text-[var(--text-primary)]">{lastAssistantMsg.response.admission_outcome}</span>
             </div>
             {lastAssistantMsg.response.reflection_summary && (
-              <div className="border-t border-slate-800 pt-1.5 text-[10px] text-purple-300">
+              <div className="border-t border-[var(--border)] pt-1.5 text-[10px] text-[var(--text-secondary)]">
                 Reflection: {JSON.stringify(lastAssistantMsg.response.reflection_summary)}
               </div>
             )}

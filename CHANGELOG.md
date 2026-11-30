@@ -1,5 +1,12 @@
 # Changelog
 
+## Frontend UI · Organic Intelligence — Forest Glass UI
+
+Refined the EvoRAG Neural Intelligence Console into the **Organic Intelligence — Forest Glass UI** design system:
+- **Forest-Glass Design Tokens (`frontend/src/index.css`, `frontend/src/theme.ts`)**: Added `--forest-deep: #0F2A1D`, `--forest-green: #375534`, `--sage-muted: #6B9071`, `--sage-soft: #AEC3B0`, `--ivory-mist: #E3EED4`, CSS radial forest ambient background (`.forest-ambient-bg`), translucent glass cards (`.forest-glass-card` with `backdrop-filter: blur(12px)` and subtle inner highlights), and sage-to-ivory `.forest-primary-btn`.
+- **Branding & Shell (`frontend/public/favicon.svg`, `frontend/src/components/ui/Primitives.tsx`, `frontend/src/App.tsx`)**: Added an original rounded triangular neural core SVG logo and matching favicon, translucent forest-glass sidebar with soft sage active-item gradient, and `100dvh` viewport-fitted layout.
+- **70/30 Command Center & Organic Visualizations (`CommandCenter.tsx`, `LivingRagCore.tsx`, `KnowledgeExplorer.tsx`, `PipelineExplorer.tsx`, `RSIEvolutionTree.tsx`)**: Asymmetrical 70/30 Command Center with anchored composer, Grounded Answer glass card, expandable Sources, System Overview, RSI trajectory, and expandable sage/ivory `LivingRagCore`; normalized Forest Glass styling across `RAGPlayground.tsx`, `DocumentManagement.tsx`, `RetrievalLab.tsx`, and `PlannedPageView.tsx`.
+
 ## Frontend UI Phase 11.3 · Functional AI Workspace
 
 Implemented **RAG Playground**, **Document Management**, and **Retrieval Lab** on top of the Phase 11.2 Neural Intelligence Console, with route-level `React.lazy` code splitting and strict `LIVE` vs `DEMO` separation:

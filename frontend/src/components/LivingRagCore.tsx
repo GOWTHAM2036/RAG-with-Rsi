@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Maximize2, Minimize2, RotateCcw, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
 
-export type CoreStateMode = "idle" | "retrieval" | "reflection" | "evolution";
+export type CoreStateMode = "idle" | "retrieval" | "reflection" | "evolution" | "blocked";
 
 interface SphereNode {
   x: number;
   y: number;
   z: number;
-  kind: "cyan" | "purple";
+  kind: "ivory" | "sage";
   weight: number;
 }
 
@@ -22,14 +22,14 @@ function buildFibonacciSphere(count: number): SphereNode[] {
       x: Math.cos(theta) * radius,
       y,
       z: Math.sin(theta) * radius,
-      kind: i % 5 === 0 ? "purple" : "cyan",
-      weight: i % 9 === 0 ? 1.7 : 1,
+      kind: i % 5 === 0 ? "ivory" : "sage",
+      weight: i % 9 === 0 ? 1.65 : 1,
     });
   }
   return nodes;
 }
 
-const SPHERE_NODES = buildFibonacciSphere(76);
+const SPHERE_NODES = buildFibonacciSphere(72);
 
 export function LivingRagCore({
   coreState,
@@ -112,24 +112,21 @@ export function LivingRagCore({
       const h = rect.height;
       const cx = w / 2;
       const cy = h / 2;
-      const radius = Math.min(w, h) * 0.34 * zoom;
+      const radius = Math.min(w, h) * 0.35 * zoom;
 
       ctx.clearRect(0, 0, w, h);
 
-      if (ambientGlow && !lowPerfMode) {
-        const isPurple = coreState === "reflection" || coreState === "evolution";
-        const glow = ctx.createRadialGradient(cx, cy, radius * 0.1, cx, cy, radius * 1.4);
-        glow.addColorStop(
-          0,
-          isPurple ? "rgba(168,85,247,0.18)" : "rgba(34,211,238,0.16)"
-        );
-        glow.addColorStop(1, "rgba(5,7,11,0)");
+      if (ambientGlow && !lowPerfMode && typeof ctx.createRadialGradient === "function") {
+        const glow = ctx.createRadialGradient(cx, cy, radius * 0.1, cx, cy, radius * 1.45);
+        glow.addColorStop(0, "rgba(174, 195, 176, 0.16)");
+        glow.addColorStop(0.55, "rgba(55, 85, 52, 0.12)");
+        glow.addColorStop(1, "rgba(15, 42, 29, 0)");
         ctx.fillStyle = glow;
         ctx.fillRect(0, 0, w, h);
       }
 
-      if (!reducedMotion && !dragRef.current.active && isVisible) {
-        rotRef.current.ry += 0.0045;
+      if (!reducedMotion && !dragRef.current.active && isVisible && coreState !== "blocked") {
+        rotRef.current.ry += 0.0038;
       }
       if (pulseProgressRef.current > 0) {
         pulseProgressRef.current = Math.max(0, pulseProgressRef.current - 0.025);
@@ -146,8 +143,8 @@ export function LivingRagCore({
           const angle = (idx / SPHERE_NODES.length) * Math.PI * 2;
           const ring = 0.45 + 0.5 * ((idx % 4) / 3);
           return {
-            sx: cx + Math.cos(angle + ry * 0.4) * radius * ring,
-            sy: cy + Math.sin(angle + ry * 0.4) * radius * ring,
+            sx: cx + Math.cos(angle + ry * 0.35) * radius * ring,
+            sy: cy + Math.sin(angle + ry * 0.35) * radius * ring,
             z: 0,
             kind: n.kind,
             weight: n.weight,
@@ -167,22 +164,20 @@ export function LivingRagCore({
         };
       });
 
-      // Sparse lattice edges
       const pulse = pulseProgressRef.current;
-      ctx.lineWidth = 0.8 + pulse * 0.9;
+      ctx.lineWidth = 0.8 + pulse * 0.85;
       for (let i = 0; i < projected.length; i++) {
         const a = projected[i];
         if (!mode2D && a.z < -0.55) continue;
         for (let step = 1; step <= 2; step++) {
           const b = projected[(i + step * 5) % projected.length];
-          const usePurple =
-            coreState === "reflection" ||
-            coreState === "evolution" ||
-            a.kind === "purple";
-          const alpha = (mode2D ? 0.25 : 0.12 + (a.z + 1) * 0.14) + pulse * 0.28;
-          ctx.strokeStyle = usePurple
-            ? `rgba(168,85,247,${Math.min(0.8, alpha)})`
-            : `rgba(34,211,238,${Math.min(0.8, alpha)})`;
+          const alpha =
+            (coreState === "blocked" ? 0.08 : mode2D ? 0.24 : 0.12 + (a.z + 1) * 0.14) +
+            pulse * 0.28;
+          ctx.strokeStyle =
+            coreState === "reflection" && a.kind === "ivory"
+              ? `rgba(227, 238, 212, ${Math.min(0.8, alpha)})`
+              : `rgba(174, 195, 176, ${Math.min(0.8, alpha)})`;
           ctx.beginPath();
           ctx.moveTo(a.sx, a.sy);
           ctx.lineTo(b.sx, b.sy);
@@ -190,25 +185,22 @@ export function LivingRagCore({
         }
       }
 
-      // Depth-sorted nodes
       projected
         .slice()
         .sort((a, b) => a.z - b.z)
         .forEach((p) => {
-          const depthAlpha = mode2D ? 0.9 : 0.28 + ((p.z + 1) / 2) * 0.72;
-          const isPurple =
-            p.kind === "purple" ||
-            coreState === "reflection" ||
-            coreState === "evolution";
+          const depthAlpha =
+            coreState === "blocked" ? 0.35 : mode2D ? 0.9 : 0.3 + ((p.z + 1) / 2) * 0.7;
           ctx.beginPath();
-          ctx.arc(p.sx, p.sy, (1.8 + pulse * 1.4) * p.weight, 0, Math.PI * 2);
-          ctx.fillStyle = isPurple
-            ? `rgba(192,132,252,${depthAlpha})`
-            : `rgba(34,211,238,${depthAlpha})`;
+          ctx.arc(p.sx, p.sy, (1.7 + pulse * 1.3) * p.weight, 0, Math.PI * 2);
+          ctx.fillStyle =
+            p.kind === "ivory"
+              ? `rgba(227, 238, 212, ${depthAlpha})`
+              : `rgba(174, 195, 176, ${depthAlpha})`;
           ctx.fill();
         });
 
-      if (!reducedMotion && isVisible) {
+      if (!reducedMotion && isVisible && coreState !== "blocked") {
         rafId = requestAnimationFrame(renderFrame);
       }
     };
@@ -219,37 +211,52 @@ export function LivingRagCore({
 
   const toggleFullscreen = async () => {
     if (!containerRef.current) return;
-    if (document.fullscreenElement) {
-      await document.exitFullscreen();
-    } else {
-      await containerRef.current.requestFullscreen();
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await containerRef.current.requestFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen denial
     }
   };
 
   return (
     <div
       ref={containerRef}
-      className="relative flex h-64 w-full flex-col overflow-hidden rounded-xl border border-slate-800/90 bg-[#05080F]"
+      className="relative flex h-48 w-full flex-col overflow-hidden rounded-[16px]"
+      style={{
+        backgroundColor: "var(--evorag-deep)",
+        border: "1px solid var(--evorag-border)",
+      }}
     >
-      <div className="z-10 flex items-center justify-between border-b border-slate-800/70 bg-[#090E17]/80 px-3 py-1.5 backdrop-blur-sm">
-        <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-slate-300">
-          <Sparkles
-            className={`h-3.5 w-3.5 ${
-              coreState === "reflection" || coreState === "evolution"
-                ? "text-purple-400"
-                : "text-cyan-400"
-            }`}
-          />
+      <div
+        className="z-10 flex items-center justify-between px-3 py-1.5"
+        style={{
+          backgroundColor: "var(--evorag-surface)",
+          borderBottom: "1px solid var(--evorag-border)",
+        }}
+      >
+        <div
+          className="flex items-center gap-1.5 text-[12px]"
+          style={{ color: "var(--evorag-text-secondary)" }}
+        >
+          <Sparkles className="h-3.5 w-3.5" style={{ color: "var(--evorag-accent)" }} />
           <span>Living RAG Core</span>
-          <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[9px] text-cyan-300">
-            {mode2D ? "2D FALLBACK" : "3D SPHERE"} · {coreState.toUpperCase()}
+          <span className="font-mono text-[11px]" style={{ color: "var(--evorag-text-tertiary)" }}>
+            · {coreState}
           </span>
         </div>
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setMode2D((v) => !v)}
-            className="rounded border border-slate-700/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 hover:border-cyan-500/40"
+            className="rounded-[6px] px-1.5 py-0.5 font-mono text-[11px]"
+            style={{
+              backgroundColor: "var(--evorag-raised)",
+              color: "var(--evorag-text-secondary)",
+            }}
           >
             {mode2D ? "3D" : "2D"}
           </button>
@@ -257,7 +264,8 @@ export function LivingRagCore({
             type="button"
             aria-label="Zoom in neural core"
             onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            className="rounded p-1"
+            style={{ color: "var(--evorag-text-secondary)" }}
           >
             <ZoomIn className="h-3.5 w-3.5" />
           </button>
@@ -265,7 +273,8 @@ export function LivingRagCore({
             type="button"
             aria-label="Zoom out neural core"
             onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))}
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            className="rounded p-1"
+            style={{ color: "var(--evorag-text-secondary)" }}
           >
             <ZoomOut className="h-3.5 w-3.5" />
           </button>
@@ -276,15 +285,17 @@ export function LivingRagCore({
               setZoom(1);
               rotRef.current = { rx: 0.28, ry: 0.4 };
             }}
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            className="rounded p-1"
+            style={{ color: "var(--evorag-text-secondary)" }}
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             aria-label="Toggle core fullscreen"
-            onClick={toggleFullscreen}
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            onClick={() => void toggleFullscreen()}
+            className="rounded p-1"
+            style={{ color: "var(--evorag-text-secondary)" }}
           >
             {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>

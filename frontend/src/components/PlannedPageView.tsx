@@ -61,23 +61,23 @@ export function PlannedPageView({ pageId }: { pageId: PlannedTabId }) {
       <SurfaceCard accent="purple" className="p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <Construction className="h-5 w-5 text-purple-400" />
-            <h1 className="font-mono text-base font-semibold text-slate-100">{info.title}</h1>
+            <Construction className="h-5 w-5 text-[var(--text-secondary)]" />
+            <h1 className="font-mono text-base font-semibold text-[var(--text-primary)]">{info.title}</h1>
           </div>
           <ProvenanceBadge kind="PLANNED" label="PHASE 11.4+ · NOT IMPLEMENTED YET" />
         </div>
-        <p className="text-sm leading-relaxed text-slate-300">{info.summary}</p>
-        <div className="rounded-lg border border-slate-800 bg-[#070A10] p-4">
-          <div className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
+        <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{info.summary}</p>
+        <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
             Target Backend Contracts
           </div>
-          <ul className="mt-2 space-y-1 font-mono text-xs text-cyan-300">
+          <ul className="mt-2 space-y-1 font-mono text-xs text-[var(--text-secondary)]">
             {info.endpoints.map((ep) => (
               <li key={ep}>• {ep}</li>
             ))}
           </ul>
         </div>
-        <p className="font-mono text-[11px] text-slate-500">
+        <p className="font-mono text-[11px] text-[var(--text-muted)]">
           Per Phase 11.3 scope, this view awaits owner approval before implementation.
         </p>
       </SurfaceCard>

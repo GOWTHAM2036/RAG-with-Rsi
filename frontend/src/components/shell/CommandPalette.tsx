@@ -31,15 +31,13 @@ export function CommandPalette({
 
   const commands = useMemo<PaletteCommand[]>(
     () => [
-      { id: "nav-command", label: "Go to Intelligence Command Center", group: "Signature Views", hint: "Overview", run: () => onNavigate("command") },
-      { id: "nav-explorer", label: "Go to Knowledge Explorer", group: "Signature Views", hint: "Provenance Graph", run: () => onNavigate("explorer") },
-      { id: "nav-pipeline", label: "Go to Pipeline Explorer", group: "Signature Views", hint: "Execution DAG", run: () => onNavigate("pipeline") },
-      { id: "nav-rsi", label: "Go to RSI Evolution Tree", group: "Signature Views", hint: "Lineage", run: () => onNavigate("rsi") },
-      { id: "nav-playground", label: "Go to RAG Playground", group: "AI Workspaces", hint: "Chat & Citations", run: () => onNavigate("playground") },
-      { id: "nav-documents", label: "Go to Document Management", group: "AI Workspaces", hint: "Ingest & Chunks", run: () => onNavigate("documents") },
-      { id: "nav-retrieval", label: "Go to Retrieval Lab", group: "AI Workspaces", hint: "Rankings & Math", run: () => onNavigate("retrieval") },
-      { id: "nav-evaluation", label: "Preview Evaluation Arena (Planned)", group: "Roadmap", run: () => onNavigate("evaluation") },
-      { id: "nav-models", label: "Preview Model Manager (Planned)", group: "Roadmap", run: () => onNavigate("models") },
+      { id: "nav-command", label: "Go to Command Center", group: "Views", hint: "Workspace", run: () => onNavigate("command") },
+      { id: "nav-explorer", label: "Go to Knowledge Explorer", group: "Views", hint: "Graph", run: () => onNavigate("explorer") },
+      { id: "nav-pipeline", label: "Go to Pipeline Explorer", group: "Views", hint: "Workflow", run: () => onNavigate("pipeline") },
+      { id: "nav-rsi", label: "Go to RSI Evolution", group: "Views", hint: "Observability", run: () => onNavigate("rsi") },
+      { id: "nav-playground", label: "Go to RAG Playground", group: "Tools", hint: "Chat", run: () => onNavigate("playground") },
+      { id: "nav-documents", label: "Go to Document Management", group: "Tools", hint: "Corpus", run: () => onNavigate("documents") },
+      { id: "nav-retrieval", label: "Go to Retrieval Lab", group: "Tools", hint: "Rankings", run: () => onNavigate("retrieval") },
       { id: "act-motion", label: "Toggle Reduced Motion", group: "Appearance", run: onToggleReducedMotion },
       { id: "act-perf", label: "Toggle Low-Performance Mode", group: "Appearance", run: onToggleLowPerf },
     ],
@@ -58,35 +56,44 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 px-4 pt-20 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/35 px-4 pt-20"
       role="dialog"
       aria-modal="true"
       aria-label="Global Command Palette"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-xl border border-cyan-500/30 bg-[#0B1018] shadow-2xl"
+        className="w-full max-w-lg overflow-hidden rounded-[8px] border"
+        style={{
+          backgroundColor: "var(--surface)",
+          borderColor: "var(--border-strong)",
+        }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2 border-b border-slate-800 px-3.5 py-2.5">
-          <Search className="h-4 w-4 text-cyan-400" />
+        <div
+          className="flex items-center gap-2 border-b px-3 py-2"
+          style={{ borderColor: "var(--border)" }}
+        >
+          <Search className="h-3.5 w-3.5" style={{ color: "var(--text-secondary)" }} />
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to view, toggle rendering mode..."
-            className="w-full bg-transparent font-mono text-xs text-slate-100 outline-none placeholder:text-slate-500"
+            placeholder="Jump to view or toggle mode..."
+            className="w-full bg-transparent text-[13px] outline-none"
+            style={{ color: "var(--text-primary)" }}
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Close command palette"
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            className="rounded p-1"
+            style={{ color: "var(--text-secondary)" }}
           >
-            <X className="h-4 w-4" />
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
-        <div className="max-h-80 overflow-y-auto p-2">
+        <div className="max-h-72 overflow-y-auto p-1.5">
           {filtered.map((cmd) => (
             <button
               key={cmd.id}
@@ -95,17 +102,20 @@ export function CommandPalette({
                 cmd.run();
                 onClose();
               }}
-              className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs text-slate-200 transition hover:bg-cyan-500/10 hover:text-cyan-200"
+              className="flex w-full items-center justify-between rounded-[6px] px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-[var(--surface-secondary)]"
+              style={{ color: "var(--text-primary)" }}
             >
               <div className="flex items-center gap-2">
-                <Command className="h-3.5 w-3.5 text-slate-500" />
+                <Command className="h-3.5 w-3.5" style={{ color: "var(--text-secondary)" }} />
                 <span>{cmd.label}</span>
               </div>
-              <span className="font-mono text-[10px] text-slate-500">{cmd.hint ?? cmd.group}</span>
+              <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                {cmd.hint ?? cmd.group}
+              </span>
             </button>
           ))}
           {filtered.length === 0 && (
-            <div className="px-3 py-6 text-center font-mono text-xs text-slate-500">
+            <div className="px-3 py-5 text-center text-[12px]" style={{ color: "var(--text-secondary)" }}>
               No matching commands.
             </div>
           )}

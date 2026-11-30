@@ -1,29 +1,25 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
-  Activity,
   Bell,
   ChevronRight,
-  Command,
-  Cpu,
-  Database,
-  Eye,
-  FileText,
-  FlaskConical,
   GitBranch,
-  Layers,
   Menu,
+  MessageSquare,
+  MessageSquarePlus,
+  Moon,
   Network,
   PanelLeftClose,
   PanelLeftOpen,
+  RefreshCw,
   Search,
-  Settings,
   Sliders,
-  Sparkles,
-  Terminal,
+  Sun,
+  Trash2,
   Workflow,
   X,
 } from "lucide-react";
-import { api, DEMO_PROVENANCE_GRAPH } from "./api";
+import { DEMO_DATASET, DEMO_PROVENANCE_GRAPH, api, toRagResponse } from "./api";
 import { CommandCenter } from "./components/CommandCenter";
 import { KnowledgeExplorer } from "./components/KnowledgeExplorer";
 import { PipelineExplorer } from "./components/PipelineExplorer";
@@ -31,12 +27,15 @@ import { PlannedPageView } from "./components/PlannedPageView";
 import { RSIEvolutionTree } from "./components/RSIEvolutionTree";
 import { CommandPalette } from "./components/shell/CommandPalette";
 import { ShellDrawer } from "./components/shell/ShellDrawers";
-import { EvoRagLogo, ProvenanceBadge, SkeletonBlock } from "./components/ui/Primitives";
+import { EvoRagLogo, SkeletonBlock } from "./components/ui/Primitives";
 import { DEMO_DOCUMENTS } from "./data/demoCorpus";
+import { theme, type ColorThemeMode } from "./theme";
 import type {
   AppearanceSettings,
   ConfigurationVersion,
+  ConversationThread,
   CrossViewNavigationTarget,
+  DemoRecordedRun,
   DocumentInfo,
   InspectorPayload,
   ModelAvailability,
@@ -59,36 +58,35 @@ const RetrievalLab = lazy(() =>
   import("./components/RetrievalLab").then((m) => ({ default: m.RetrievalLab }))
 );
 
-interface NavItem {
+interface SidebarNavItem {
   id: NavTabId;
   label: string;
-  group: "Signature Views" | "AI Workspaces" | "Labs & Infra (Planned)";
-  icon: typeof Command;
-  planned?: boolean;
+  icon: typeof MessageSquare;
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { id: "command", label: "Command Center", group: "Signature Views", icon: Command },
-  { id: "explorer", label: "Knowledge Explorer", group: "Signature Views", icon: Network },
-  { id: "pipeline", label: "Pipeline Explorer", group: "Signature Views", icon: Workflow },
-  { id: "rsi", label: "RSI Evolution Tree", group: "Signature Views", icon: GitBranch },
-  { id: "playground", label: "RAG Playground", group: "AI Workspaces", icon: Terminal },
-  { id: "documents", label: "Document Management", group: "AI Workspaces", icon: FileText },
-  { id: "retrieval", label: "Retrieval Lab", group: "AI Workspaces", icon: Layers },
-  { id: "evaluation", label: "Evaluation Arena", group: "Labs & Infra (Planned)", icon: FlaskConical, planned: true },
-  { id: "reflection", label: "Reflection Lab", group: "Labs & Infra (Planned)", icon: Sparkles, planned: true },
-  { id: "experiments", label: "Experiment Lab", group: "Labs & Infra (Planned)", icon: Database, planned: true },
-  { id: "models", label: "Model Manager", group: "Labs & Infra (Planned)", icon: Cpu, planned: true },
-  { id: "monitor", label: "System Monitor", group: "Labs & Infra (Planned)", icon: Activity, planned: true },
-  { id: "traces", label: "Execution Traces", group: "Labs & Infra (Planned)", icon: Search, planned: true },
-  { id: "settings", label: "Settings", group: "Labs & Infra (Planned)", icon: Settings, planned: true },
+const SIDEBAR_ITEMS: SidebarNavItem[] = [
+  { id: "command", label: "Chat", icon: MessageSquare },
+  { id: "explorer", label: "Knowledge Explorer", icon: Network },
+  { id: "pipeline", label: "Pipeline Explorer", icon: Workflow },
+  { id: "rsi", label: "RSI Evolution", icon: GitBranch },
 ];
 
-const NAV_GROUPS: Array<NavItem["group"]> = [
-  "Signature Views",
-  "AI Workspaces",
-  "Labs & Infra (Planned)",
-];
+const ROUTE_LABELS: Record<NavTabId, { label: string; planned?: boolean }> = {
+  command: { label: "Chat" },
+  explorer: { label: "Knowledge Explorer" },
+  pipeline: { label: "Pipeline Explorer" },
+  rsi: { label: "RSI Evolution" },
+  playground: { label: "RAG Playground" },
+  documents: { label: "Document Management" },
+  retrieval: { label: "Retrieval Lab" },
+  evaluation: { label: "Evaluation Arena", planned: true },
+  reflection: { label: "Reflection Lab", planned: true },
+  experiments: { label: "Experiment Lab", planned: true },
+  models: { label: "Model Manager", planned: true },
+  monitor: { label: "System Monitor", planned: true },
+  traces: { label: "Execution Traces", planned: true },
+  settings: { label: "Settings", planned: true },
+};
 
 const EMPTY_LIVE_GRAPH: ProvenanceGraphResponse = {
   nodes: [],
@@ -99,15 +97,86 @@ const EMPTY_LIVE_GRAPH: ProvenanceGraphResponse = {
   is_demo: false,
 };
 
+const CONVERSATIONS_STORAGE_KEY = "evorag-conversations-v1";
+
+function loadInitialConversationThreads(initialRun: DemoRecordedRun | null): ConversationThread[] {
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.localStorage?.getItem(CONVERSATIONS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as ConversationThread[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch {
+      // ignore corrupted storage
+    }
+  }
+
+  if (initialRun) {
+    const now = new Date().toISOString();
+    return [
+      {
+        id: `thread-${initialRun.id}`,
+        title: initialRun.query,
+        createdAt: now,
+        isDemo: true,
+        messages: [
+          {
+            id: `msg-u-${initialRun.id}`,
+            role: "user",
+            content: initialRun.query,
+            timestamp: now,
+            isDemo: true,
+          },
+          {
+            id: `msg-a-${initialRun.id}`,
+            role: "assistant",
+            content: initialRun.answer,
+            timestamp: now,
+            isDemo: true,
+            response: toRagResponse(initialRun),
+          },
+        ],
+      },
+    ];
+  }
+
+  return [
+    {
+      id: "thread-default",
+      title: "New research session",
+      createdAt: new Date().toISOString(),
+      messages: [],
+    },
+  ];
+}
+
 export function App() {
   const [tab, setTab] = useState<NavTabId>("command");
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("live");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [systemPopoverOpen, setSystemPopoverOpen] = useState(false);
+  const [colorTheme, setColorTheme] = useState<ColorThemeMode>(() => {
+    if (typeof window === "undefined") return "light";
+    const saved = window.localStorage?.getItem("evorag-color-theme");
+    return saved === "dark" ? "dark" : "light";
+  });
   const [activeDrawer, setActiveDrawer] = useState<
     "notifications" | "inspector" | "appearance" | null
   >(null);
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-theme", colorTheme);
+    }
+    if (typeof window !== "undefined") {
+      window.localStorage?.setItem("evorag-color-theme", colorTheme);
+    }
+  }, [colorTheme]);
 
   const [backendOnline, setBackendOnline] = useState(false);
   const [liveGraph, setLiveGraph] = useState<ProvenanceGraphResponse>(EMPTY_LIVE_GRAPH);
@@ -126,6 +195,70 @@ export function App() {
   const [docNavTarget, setDocNavTarget] = useState<CrossViewNavigationTarget | null>(null);
   const [explorerFocusNodeId, setExplorerFocusNodeId] = useState<string | null>(null);
 
+  const [selectedRunId, setSelectedRunId] = useState<string>(
+    DEMO_DATASET.runs[0]?.id ?? ""
+  );
+
+  const selectedRun = useMemo(
+    () =>
+      DEMO_DATASET.runs.find((r) => r.id === selectedRunId) ??
+      DEMO_DATASET.runs[0] ??
+      null,
+    [selectedRunId]
+  );
+
+  const [threads, setThreads] = useState<ConversationThread[]>(() =>
+    loadInitialConversationThreads(DEMO_DATASET.runs[0] ?? null)
+  );
+  const [activeThreadId, setActiveThreadId] = useState<string>(() => threads[0]?.id ?? "");
+  const [queuedDemoRun, setQueuedDemoRun] = useState<DemoRecordedRun | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage?.setItem(
+        CONVERSATIONS_STORAGE_KEY,
+        JSON.stringify(threads.slice(0, 20))
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [threads]);
+
+  const handleCreateNewChat = () => {
+    const id = `thread-${Date.now()}`;
+    const next: ConversationThread = {
+      id,
+      title: "New research session",
+      createdAt: new Date().toISOString(),
+      messages: [],
+    };
+    setThreads((prev) => [next, ...prev]);
+    setActiveThreadId(id);
+    setTab("command");
+    setMobileNavOpen(false);
+  };
+
+  const handleDeleteThread = (threadId: string) => {
+    setThreads((prev) => {
+      const next = prev.filter((t) => t.id !== threadId);
+      if (next.length === 0) {
+        const fresh: ConversationThread = {
+          id: `thread-${Date.now()}`,
+          title: "New research session",
+          createdAt: new Date().toISOString(),
+          messages: [],
+        };
+        setActiveThreadId(fresh.id);
+        return [fresh];
+      }
+      if (threadId === activeThreadId) {
+        setActiveThreadId(next[0].id);
+      }
+      return next;
+    });
+  };
+
   const [appearance, setAppearance] = useState<AppearanceSettings>(() => ({
     reducedMotion:
       typeof window !== "undefined" &&
@@ -133,7 +266,7 @@ export function App() {
       window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     lowPerfMode: false,
     progressiveLabels: true,
-    ambientGlow: true,
+    ambientGlow: false,
   }));
 
   useEffect(() => {
@@ -166,6 +299,7 @@ export function App() {
         api.rsiRecommendations(),
       ]);
       setBackendOnline(true);
+      setWorkspaceMode("live");
       setLiveGraph(g);
       setDocuments(docs);
       setModels(mdl);
@@ -177,6 +311,7 @@ export function App() {
       setRecommendations(recs);
     } catch {
       setBackendOnline(false);
+      setWorkspaceMode("demo");
       setLiveGraph(EMPTY_LIVE_GRAPH);
       setDocuments([]);
       setModels(null);
@@ -187,19 +322,20 @@ export function App() {
     void refreshLiveState();
   }, [refreshLiveState]);
 
-  const activeGraph = workspaceMode === "demo" ? DEMO_PROVENANCE_GRAPH : liveGraph;
+  const activeGraph =
+    backendOnline && workspaceMode === "live" ? liveGraph : DEMO_PROVENANCE_GRAPH;
 
   const notifications = useMemo<NotificationItem[]>(
     () => [
       {
         id: "n-conn",
-        title: backendOnline ? "FastAPI Backend Connected" : "Backend Unreachable (Live Mode)",
+        title: backendOnline ? "FastAPI Backend Connected" : "Offline Demo Mode",
         detail: backendOnline
           ? "Live provenance, document ingestion, retrieval, and streaming endpoints are active."
-          : "Live endpoints are unreachable on 127.0.0.1:8000. Switch explicitly to Demo Mode to explore synthetic data.",
+          : "FastAPI backend is unreachable on 127.0.0.1:8000. Replaying recorded runs from the demo dataset.",
         level: backendOnline ? "info" : "warning",
         timestamp: "Session check",
-        source: workspaceMode,
+        source: backendOnline ? "live" : "demo",
       },
       {
         id: "n-floor",
@@ -211,7 +347,7 @@ export function App() {
         source: "system",
       },
     ],
-    [backendOnline, workspaceMode]
+    [backendOnline]
   );
 
   const handleQueryCompleted = (question: string, response: RAGResponse) => {
@@ -240,38 +376,54 @@ export function App() {
     setTab("pipeline");
   };
 
-  const currentNav = NAV_ITEMS.find((n) => n.id === tab) ?? NAV_ITEMS[0];
-  const modelsReady = Boolean(
-    models ? models.generation_installed : readyStatus && readyStatus.status === "ready"
-  );
+  const currentRoute = ROUTE_LABELS[tab] ?? ROUTE_LABELS.command;
+  const activeConfigVersion = String(rsiStatus?.active_version_id ?? "v3_evolved");
+  const rsiCycles = String(rsiStatus?.cycles_completed ?? DEMO_DATASET.rsi_cycle_history.length);
 
   return (
-    <div
-      className={`flex min-h-screen bg-[#05070B] text-slate-100 ${
+    <MotionConfig reducedMotion={appearance.reducedMotion ? "always" : "user"}>
+      <div
+      data-theme={colorTheme}
+      style={
+        {
+          backgroundColor: "var(--evorag-canvas)",
+          color: "var(--evorag-text-primary)",
+          fontFamily: theme.typography.fontSans,
+        } as React.CSSProperties
+      }
+      className={`flex h-[100dvh] w-full overflow-hidden ${
         appearance.reducedMotion ? "reduced-motion" : ""
       }`}
     >
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/60 md:hidden"
+          className="fixed inset-0 z-30 bg-black/40 md:hidden"
           onClick={() => setMobileNavOpen(false)}
         />
       )}
 
-      {/* Collapsible Left Sidebar */}
+      {/* Unified Collapsible Sidebar */}
       <aside
         aria-label="Primary Sidebar Navigation"
-        className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-800/80 bg-[#070B12] transition-all duration-200 md:static ${
+        style={{
+          backgroundColor: "var(--sidebar-bg)",
+          borderRight: "1px solid var(--border)",
+        }}
+        className={`fixed inset-y-0 left-0 z-40 flex h-full shrink-0 flex-col transition-all duration-200 md:static ${
           mobileNavOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
-        } ${sidebarCollapsed ? "md:w-16" : "w-60"}`}
+        } ${sidebarCollapsed ? "md:w-14" : "w-[248px]"}`}
       >
-        <div className="flex h-14 items-center justify-between border-b border-slate-800/80 px-3">
+        <div
+          className="flex h-12 shrink-0 items-center justify-between px-3"
+          style={{ borderBottom: "1px solid var(--border)" }}
+        >
           <EvoRagLogo compact={sidebarCollapsed} />
           <button
             type="button"
             onClick={() => setMobileNavOpen(false)}
             aria-label="Close mobile sidebar"
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 md:hidden"
+            className="rounded-[6px] p-1 md:hidden"
+            style={{ color: "var(--text-secondary)" }}
           >
             <X className="h-4 w-4" />
           </button>
@@ -279,7 +431,8 @@ export function App() {
             type="button"
             onClick={() => setSidebarCollapsed((c) => !c)}
             aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="hidden rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 md:inline-flex"
+            className="hidden rounded-[6px] p-1 md:inline-flex"
+            style={{ color: "var(--text-secondary)" }}
           >
             {sidebarCollapsed ? (
               <PanelLeftOpen className="h-4 w-4" />
@@ -289,132 +442,337 @@ export function App() {
           </button>
         </div>
 
-        <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-3">
-          {NAV_GROUPS.map((group) => (
-            <div key={group} className="space-y-1">
-              {!sidebarCollapsed && (
-                <div className="px-2 font-mono text-[10px] uppercase tracking-wider text-slate-500">
-                  {group}
+        <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-3 space-y-5">
+          <nav className="space-y-1">
+            {SIDEBAR_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <motion.button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  whileHover={{ x: 4, scale: 1.01 }}
+                  whileTap={{ scale: 0.97 }}
+                  transition={{ duration: 0.18, ease: "easeOut" }}
+                  onClick={() => {
+                    setTab(item.id);
+                    setMobileNavOpen(false);
+                  }}
+                  style={{
+                    color: active ? "var(--accent-text)" : "var(--text-secondary)",
+                  }}
+                  className={`relative flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-[13px] transition-colors ${
+                    active ? "font-medium" : "font-normal"
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="activeIndicator"
+                      transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                      className="absolute inset-0 rounded-[8px]"
+                      style={{
+                        backgroundColor: "var(--accent-soft)",
+                        borderLeft: "3px solid var(--accent)",
+                      }}
+                    />
+                  )}
+                  <Icon
+                    className="relative z-10 h-4 w-4 shrink-0"
+                    style={{ color: active ? "var(--accent-text)" : "var(--text-secondary)" }}
+                  />
+                  {!sidebarCollapsed && (
+                    <span className="relative z-10 truncate">{item.label}</span>
+                  )}
+                </motion.button>
+              );
+            })}
+          </nav>
+
+          {!sidebarCollapsed && (
+            <>
+              <div className="space-y-2 pt-2" style={{ borderTop: "1px solid var(--border)" }}>
+                <motion.button
+                  type="button"
+                  whileHover={{ y: -1 }}
+                  whileTap={{ scale: 0.97 }}
+                  transition={{ duration: 0.15 }}
+                  onClick={handleCreateNewChat}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition-colors"
+                  style={{
+                    backgroundColor: "var(--surface)",
+                    border: "1px solid var(--border)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  <MessageSquarePlus className="h-3.5 w-3.5" style={{ color: "var(--accent-text)" }} />
+                  <span>New chat</span>
+                </motion.button>
+
+                <div className="pt-1">
+                  <div
+                    className="px-2 pb-1 text-[11px] font-medium tracking-wide"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Conversations
+                  </div>
+                  <div className="space-y-0.5">
+                    <AnimatePresence initial={false}>
+                      {threads.map((thread) => {
+                        const isCurrent = tab === "command" && thread.id === activeThreadId;
+                        return (
+                          <motion.div
+                            key={thread.id}
+                            layout
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: "auto" }}
+                            exit={{ opacity: 0, height: 0 }}
+                            transition={{ duration: 0.22, ease: "easeOut" }}
+                            whileHover={{ x: 2 }}
+                            className="group flex items-center gap-1 overflow-hidden rounded-[8px] px-2 py-1.5 text-[12px] transition-colors"
+                            style={{
+                              backgroundColor: isCurrent
+                                ? "var(--accent-soft)"
+                                : "transparent",
+                              borderLeft: isCurrent
+                                ? "3px solid var(--accent)"
+                                : "3px solid transparent",
+                              color: isCurrent
+                                ? "var(--accent-text)"
+                                : "var(--text-primary)",
+                              fontWeight: isCurrent ? 500 : 400,
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveThreadId(thread.id);
+                                setTab("command");
+                                setMobileNavOpen(false);
+                              }}
+                              className="min-w-0 flex-1 truncate text-left"
+                            >
+                              {thread.title}
+                            </button>
+                            <motion.button
+                              type="button"
+                              whileTap={{ scale: 0.9 }}
+                              aria-label={`Delete ${thread.title}`}
+                              onClick={() => handleDeleteThread(thread.id)}
+                              className="opacity-0 group-hover:opacity-100 rounded p-0.5 transition-opacity"
+                              style={{ color: "var(--text-secondary)" }}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </motion.button>
+                          </motion.div>
+                        );
+                      })}
+                    </AnimatePresence>
+                  </div>
                 </div>
-              )}
-              {NAV_ITEMS.filter((i) => i.group === group).map((item) => {
-                const Icon = item.icon;
-                const active = tab === item.id;
-                return (
+              </div>
+
+              <div className="space-y-1 pt-2" style={{ borderTop: "1px solid var(--border)" }}>
+                <div
+                  className="px-2 pb-1 text-[11px] font-medium tracking-wide"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Recorded runs
+                </div>
+                {DEMO_DATASET.runs.map((run) => (
                   <button
-                    key={item.id}
+                    key={run.id}
                     type="button"
-                    title={item.label}
                     onClick={() => {
-                      setTab(item.id);
+                      setQueuedDemoRun(run);
+                      setTab("command");
                       setMobileNavOpen(false);
                     }}
-                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs transition ${
-                      active
-                        ? "border border-cyan-500/40 bg-cyan-500/12 text-cyan-200"
-                        : "border border-transparent text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
-                    }`}
+                    className="w-full rounded-[7px] px-2 py-1.5 text-left text-[12px] transition-colors hover:opacity-90"
+                    style={{ color: "var(--text-primary)" }}
                   >
-                    <span className="flex items-center gap-2.5 truncate">
-                      <Icon className="h-4 w-4 shrink-0" />
-                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-                    </span>
-                    {!sidebarCollapsed && item.planned && (
-                      <span className="rounded border border-purple-500/30 bg-purple-500/10 px-1 py-0.2 font-mono text-[9px] text-purple-300">
-                        PLAN
-                      </span>
-                    )}
+                    <div className="truncate">{run.query}</div>
+                    <div
+                      className="mt-0.5 flex items-center justify-between font-mono text-[11px]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      <span>{run.config_version}</span>
+                      <span>{run.total_latency_ms} ms</span>
+                    </div>
                   </button>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
 
         {!sidebarCollapsed && (
-          <div className="border-t border-slate-800/80 p-3 font-mono text-[10px] text-slate-500">
-            Retrieval. Reflection. Evolution.
+          <div
+            className="shrink-0 px-3 py-2.5 text-[11px]"
+            style={{
+              borderTop: "1px solid var(--border)",
+              color: "var(--text-tertiary)",
+            }}
+          >
+            Retrieval · Reflection · Evolution
           </div>
         )}
       </aside>
 
       {/* Main Workspace Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center justify-between gap-2 border-b border-slate-800/80 bg-[#080C14]/95 px-3 lg:px-5 backdrop-blur-md">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header
+          className="relative flex h-12 shrink-0 items-center justify-between gap-2 px-4"
+          style={{
+            backgroundColor: "var(--surface)",
+            borderBottom: "1px solid var(--border)",
+          }}
+        >
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open navigation menu"
-              className="rounded border border-slate-800 p-1.5 text-slate-300 hover:bg-slate-800 md:hidden"
+              className="rounded-[6px] p-1.5 md:hidden"
+              style={{
+                backgroundColor: "var(--surface-secondary)",
+                color: "var(--text-secondary)",
+              }}
             >
               <Menu className="h-4 w-4" />
             </button>
 
-            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 font-mono text-xs truncate">
-              <span className="hidden sm:inline text-slate-500">EvoRAG</span>
-              <ChevronRight className="hidden sm:inline h-3.5 w-3.5 text-slate-600" />
-              <span className="hidden md:inline text-slate-400">{currentNav.group}</span>
-              <ChevronRight className="hidden md:inline h-3.5 w-3.5 text-slate-600" />
-              <span className="truncate font-semibold text-slate-100">{currentNav.label}</span>
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[13px] truncate">
+              <span className="hidden sm:inline" style={{ color: "var(--text-tertiary)" }}>
+                EvoRAG
+              </span>
+              <ChevronRight
+                className="hidden sm:inline h-3.5 w-3.5"
+                style={{ color: "var(--text-tertiary)" }}
+              />
+              <span
+                className="truncate font-medium"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {currentRoute.label}
+              </span>
             </nav>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5">
+            {/* Top-bar System Status Dot + Popover */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-label="System status"
+                aria-expanded={systemPopoverOpen}
+                onClick={() => setSystemPopoverOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-[12px] transition-colors"
+                style={{
+                  backgroundColor: "var(--bg)",
+                  border: "1px solid var(--border)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{
+                    backgroundColor: backendOnline ? "var(--accent-primary)" : "var(--accent-sage)",
+                  }}
+                />
+                <span>{backendOnline ? "Live" : "Recorded demo"}</span>
+              </button>
+
+              {systemPopoverOpen && (
+                <div
+                  role="dialog"
+                  aria-label="System status popover"
+                  className="absolute right-0 top-9 z-30 w-64 space-y-2 rounded-[10px] p-3 text-[12px]"
+                  style={{
+                    backgroundColor: "var(--surface)",
+                    border: "1px solid var(--border-strong)",
+                    boxShadow: "var(--shadow-float)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <div className="flex justify-between">
+                    <span>Backend API</span>
+                    <span className="font-mono" style={{ color: "var(--text-primary)" }}>
+                      {backendOnline ? "127.0.0.1:8000" : "Offline demo"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Active config</span>
+                    <span className="font-mono" style={{ color: "var(--text-primary)" }}>
+                      {activeConfigVersion}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>RSI cycles</span>
+                    <span className="font-mono" style={{ color: "var(--text-primary)" }}>
+                      {rsiCycles}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Admission floor</span>
+                    <span className="font-mono" style={{ color: "var(--text-primary)" }}>
+                      3 GiB RAM
+                    </span>
+                  </div>
+                  {!backendOnline && (
+                    <button
+                      type="button"
+                      onClick={() => void refreshLiveState()}
+                      className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-[6px] px-2.5 py-1.5 text-[12px] font-medium transition-colors"
+                      style={{
+                        backgroundColor: "var(--surface-secondary)",
+                        color: "var(--text-primary)",
+                      }}
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      Retry backend connection
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="hidden sm:inline-flex items-center gap-2 rounded-lg border border-slate-800 bg-[#05070B] px-2.5 py-1 font-mono text-[11px] text-slate-400 hover:border-cyan-500/40 hover:text-slate-200"
+              className="hidden sm:inline-flex items-center gap-2 rounded-[6px] px-2.5 py-1 text-[12px] transition-colors"
+              style={{
+                backgroundColor: "var(--bg)",
+                border: "1px solid var(--border)",
+                color: "var(--text-secondary)",
+              }}
             >
               <Search className="h-3.5 w-3.5" />
-              <span>Command</span>
-              <kbd className="rounded bg-slate-900 px-1 text-[10px] text-slate-500">Ctrl+K</kbd>
+              <span>Jump</span>
+              <kbd
+                className="rounded px-1 py-0.5 font-mono text-[10px]"
+                style={{
+                  backgroundColor: "var(--surface-secondary)",
+                  color: "var(--text-tertiary)",
+                }}
+              >
+                Ctrl+K
+              </kbd>
             </button>
 
-            <span className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#05070B] px-2 py-1 font-mono text-[10px] text-slate-300">
-              <Cpu className="h-3 w-3 text-slate-400" />
-              Models: {backendOnline ? (modelsReady ? "Ready" : "Missing/Degraded") : "Unavailable"}
-            </span>
-
-            {/* Explicit Consented Live vs Demo Mode Switch */}
-            <div
-              role="group"
-              aria-label="Workspace data mode"
-              className="inline-flex rounded-lg border border-slate-800 bg-[#05070B] p-0.5 font-mono text-[10px]"
+            <button
+              type="button"
+              aria-label={colorTheme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              onClick={() => setColorTheme((m) => (m === "dark" ? "light" : "dark"))}
+              className="rounded-[6px] p-1.5 transition-colors"
+              style={{
+                backgroundColor: "var(--bg)",
+                border: "1px solid var(--border)",
+                color: "var(--text-secondary)",
+              }}
             >
-              <button
-                type="button"
-                onClick={() => setWorkspaceMode("live")}
-                className={`rounded px-2 py-0.5 transition ${
-                  workspaceMode === "live"
-                    ? "bg-emerald-500/20 text-emerald-200"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                LIVE
-              </button>
-              <button
-                type="button"
-                onClick={() => setWorkspaceMode("demo")}
-                className={`rounded px-2 py-0.5 transition ${
-                  workspaceMode === "demo"
-                    ? "bg-amber-500/20 text-amber-200"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                DEMO
-              </button>
-            </div>
-
-            <ProvenanceBadge
-              kind={
-                workspaceMode === "demo"
-                  ? "DEMO"
-                  : backendOnline
-                    ? "LIVE"
-                    : "UNAVAILABLE"
-              }
-            />
+              {colorTheme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
 
             <button
               type="button"
@@ -422,48 +780,42 @@ export function App() {
               onClick={() =>
                 setActiveDrawer((d) => (d === "notifications" ? null : "notifications"))
               }
-              className="rounded-lg border border-slate-800 p-1.5 text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
+              className="rounded-[6px] p-1.5 transition-colors"
+              style={{
+                backgroundColor: "var(--bg)",
+                border: "1px solid var(--border)",
+                color: "var(--text-secondary)",
+              }}
             >
-              <Bell className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Open global inspector"
-              onClick={() => setActiveDrawer((d) => (d === "inspector" ? null : "inspector"))}
-              className="rounded-lg border border-slate-800 p-1.5 text-slate-300 hover:border-purple-500/40 hover:text-purple-200"
-            >
-              <Eye className="h-4 w-4" />
+              <Bell className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               aria-label="Open appearance settings"
               onClick={() => setActiveDrawer((d) => (d === "appearance" ? null : "appearance"))}
-              className="rounded-lg border border-slate-800 p-1.5 text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200"
+              className="rounded-[6px] p-1.5 transition-colors"
+              style={{
+                backgroundColor: "var(--bg)",
+                border: "1px solid var(--border)",
+                color: "var(--text-secondary)",
+              }}
             >
-              <Sliders className="h-4 w-4" />
+              <Sliders className="h-3.5 w-3.5" />
             </button>
           </div>
         </header>
 
-        {/* Explicit Offline Live-Mode Banner */}
-        {workspaceMode === "live" && !backendOnline && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-1.5 font-mono text-[11px] text-amber-200">
-            <span>
-              Live Mode active, but FastAPI backend on `127.0.0.1:8000` is unreachable. Live
-              data will not be mixed with synthetic demo fixtures.
-            </span>
-            <button
-              type="button"
-              onClick={() => setWorkspaceMode("demo")}
-              className="rounded border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-100 hover:bg-amber-500/30"
+        <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={tab}
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.35, ease: "easeOut" }}
+              className="h-full w-full min-h-0 min-w-0"
             >
-              Switch to Demo Mode
-            </button>
-          </div>
-        )}
-
-        <div className="flex-1 overflow-y-auto">
-          {tab === "command" && (
+              {tab === "command" && (
             <CommandCenter
               backendOnline={backendOnline}
               ragStatus={ragStatus}
@@ -472,6 +824,19 @@ export function App() {
               readyStatus={readyStatus}
               appearance={appearance}
               lastEvents={lastEvents}
+              graph={activeGraph}
+              demoRuns={DEMO_DATASET.runs}
+              selectedRun={selectedRun}
+              threads={threads}
+              activeThreadId={activeThreadId}
+              queuedDemoRun={queuedDemoRun}
+              onClearQueuedRun={() => setQueuedDemoRun(null)}
+              onUpdateThreads={setThreads}
+              onSelectThread={setActiveThreadId}
+              onNewChat={handleCreateNewChat}
+              onRetryBackend={() => void refreshLiveState()}
+              onSelectRun={setSelectedRunId}
+              onOpenExplorer={() => setTab("explorer")}
               onQueryCompleted={handleQueryCompleted}
               onInspect={setInspector}
             />
@@ -482,6 +847,7 @@ export function App() {
               highlightedChunkIds={highlightedChunks}
               activeQueryLabel={activeQuery}
               focusNodeId={explorerFocusNodeId}
+              selectedRun={selectedRun}
               appearance={appearance}
               onToggleLowPerf={() =>
                 setAppearance((a) => ({ ...a, lowPerfMode: !a.lowPerfMode }))
@@ -493,6 +859,7 @@ export function App() {
             <PipelineExplorer
               lastEvents={lastEvents}
               backendOnline={backendOnline}
+              selectedRun={selectedRun}
               onInspect={setInspector}
             />
           )}
@@ -501,6 +868,8 @@ export function App() {
               versions={versions}
               recommendations={recommendations}
               backendOnline={backendOnline}
+              selectedRun={selectedRun}
+              demoDataset={DEMO_DATASET}
               onInspect={setInspector}
             />
           )}
@@ -514,9 +883,9 @@ export function App() {
           >
             {tab === "playground" && (
               <RAGPlayground
-                workspaceMode={workspaceMode}
+                workspaceMode={backendOnline ? workspaceMode : "demo"}
                 backendOnline={backendOnline}
-                documents={workspaceMode === "demo" ? DEMO_DOCUMENTS : documents}
+                documents={backendOnline ? documents : DEMO_DOCUMENTS}
                 models={models}
                 onQueryCompleted={handleQueryCompleted}
                 onOpenDocuments={openDocuments}
@@ -527,7 +896,7 @@ export function App() {
             )}
             {tab === "documents" && (
               <DocumentManagement
-                workspaceMode={workspaceMode}
+                workspaceMode={backendOnline ? workspaceMode : "demo"}
                 backendOnline={backendOnline}
                 documents={documents}
                 navigationTarget={docNavTarget}
@@ -538,7 +907,7 @@ export function App() {
             )}
             {tab === "retrieval" && (
               <RetrievalLab
-                workspaceMode={workspaceMode}
+                workspaceMode={backendOnline ? workspaceMode : "demo"}
                 backendOnline={backendOnline}
                 onOpenDocuments={openDocuments}
                 onOpenExplorer={openExplorer}
@@ -546,8 +915,10 @@ export function App() {
               />
             )}
           </Suspense>
-          {currentNav.planned && <PlannedPageView pageId={tab as PlannedTabId} />}
-        </div>
+          {currentRoute.planned && <PlannedPageView pageId={tab as PlannedTabId} />}
+            </motion.div>
+          </AnimatePresence>
+        </main>
       </div>
 
       <CommandPalette
@@ -570,6 +941,7 @@ export function App() {
         appearance={appearance}
         onUpdateAppearance={(patch) => setAppearance((a) => ({ ...a, ...patch }))}
       />
-    </div>
+      </div>
+    </MotionConfig>
   );
 }

@@ -1,0 +1,380 @@
+{
+  "runs": [
+    {
+      "id": "run-wal-journal",
+      "trace_id": "tr-demo-wal-01",
+      "query": "What database journal mode does EvoRAG use and why?",
+      "answer": "EvoRAG configures SQLite with Write-Ahead Logging (WAL) journal mode (`PRAGMA journal_mode=WAL`) paired with `synchronous=NORMAL` [1]. This allows concurrent readers during background ingestion and embedding jobs without blocking query-time retrieval [1][2]. Atomic revision publication commits document chunks and inverted BM25 postings in a single WAL transaction so readers never observe partial document states [2][3].",
+      "citations": [
+        {
+          "citation_number": 1,
+          "doc_name": "architecture.md",
+          "document_id": "doc-arch",
+          "chunk_id": "doc-arch:c0",
+          "snippet": "SQLite runs in WAL journal mode (`PRAGMA journal_mode=WAL`, `synchronous=NORMAL`) to guarantee non-blocking concurrent reads during ingestion and embedding.",
+          "score": 0.96
+        },
+        {
+          "citation_number": 2,
+          "doc_name": "ingestion_wal.md",
+          "document_id": "doc-ingest",
+          "chunk_id": "doc-ingest:c1",
+          "snippet": "Revision publication writes chunk rows, source spans, and sparse postings inside one atomic SQLite WAL transaction before updating latest_version.",
+          "score": 0.91
+        },
+        {
+          "citation_number": 3,
+          "doc_name": "hybrid_bm25_rrf.md",
+          "document_id": "doc-hybrid",
+          "chunk_id": "doc-hybrid:c4",
+          "snippet": "BM25 index reads snapshot the committed WAL generation, isolating live queries from in-flight document rebuilds.",
+          "score": 0.87
+        }
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "doc-arch:c0",
+          "doc_name": "architecture.md",
+          "document_id": "doc-arch",
+          "snippet": "SQLite runs in WAL journal mode (`PRAGMA journal_mode=WAL`, `synchronous=NORMAL`) to guarantee non-blocking concurrent reads during ingestion and embedding.",
+          "score": 0.96,
+          "rank": 1,
+          "dense_score": 0.91,
+          "bm25_score": 14.2,
+          "rrf_score": 0.0328
+        },
+        {
+          "chunk_id": "doc-ingest:c1",
+          "doc_name": "ingestion_wal.md",
+          "document_id": "doc-ingest",
+          "snippet": "Revision publication writes chunk rows, source spans, and sparse postings inside one atomic SQLite WAL transaction before updating latest_version.",
+          "score": 0.91,
+          "rank": 2,
+          "dense_score": 0.86,
+          "bm25_score": 12.6,
+          "rrf_score": 0.0315
+        },
+        {
+          "chunk_id": "doc-hybrid:c4",
+          "doc_name": "hybrid_bm25_rrf.md",
+          "document_id": "doc-hybrid",
+          "snippet": "BM25 index reads snapshot the committed WAL generation, isolating live queries from in-flight document rebuilds.",
+          "score": 0.87,
+          "rank": 3,
+          "dense_score": 0.82,
+          "bm25_score": 10.9,
+          "rrf_score": 0.0294
+        },
+        {
+          "chunk_id": "doc-arch:c3",
+          "doc_name": "architecture.md",
+          "document_id": "doc-arch",
+          "snippet": "Execution traces are appended to a dedicated SQLite trace table under WAL mode so telemetry writes never contend with vector scans.",
+          "score": 0.78,
+          "rank": 4,
+          "dense_score": 0.77,
+          "bm25_score": 8.4,
+          "rrf_score": 0.0251
+        },
+        {
+          "chunk_id": "doc-ingest:c5",
+          "doc_name": "ingestion_wal.md",
+          "document_id": "doc-ingest",
+          "snippet": "Duplicate content hashes short-circuit before opening a write transaction, keeping WAL checkpoints small.",
+          "score": 0.71,
+          "rank": 5,
+          "dense_score": 0.72,
+          "bm25_score": 6.8,
+          "rrf_score": 0.0229
+        }
+      ],
+      "stage_latencies": {
+        "Query": 1.4,
+        "Analysis": 2.1,
+        "Embedding": 13.8,
+        "Dense/BM25": 9.4,
+        "RRF Fusion": 1.5,
+        "Context": 3.0,
+        "Generation": 798.0,
+        "Reflection": null,
+        "Verification": 11.4,
+        "Answer": 1.4
+      },
+      "total_latency_ms": 842,
+      "config_version": "v3_evolved",
+      "retrieval_mode": "hybrid",
+      "strategy": "adaptive",
+      "reflection_enabled": false,
+      "timestamp": "2026-11-26T06:42:10Z"
+    },
+    {
+      "id": "run-ram-floor",
+      "trace_id": "tr-demo-ram-02",
+      "query": "How does the 3 GiB RAM admission floor prevent local OOM?",
+      "answer": "Before dispatching any generation call to Ollama, the resource admission guard samples available system memory and rejects requests with HTTP 503 when free RAM drops below the 3 GiB floor [1]. This prevents silent model swapping or out-of-memory kills on 4 GiB VRAM laptops such as an RTX 3050 [1][2]. When rejected, retrieval-only diagnostics and trace metadata remain available without loading the generator weights [3].",
+      "citations": [
+        {
+          "citation_number": 1,
+          "doc_name": "resource_admission.md",
+          "document_id": "doc-ram",
+          "chunk_id": "doc-ram:c0",
+          "snippet": "The admission coordinator enforces a strict 3 GiB free RAM floor before invoking qwen3:4b, returning HTTP 503 with resource_rejection_reason.",
+          "score": 0.95
+        },
+        {
+          "citation_number": 2,
+          "doc_name": "resource_admission.md",
+          "document_id": "doc-ram",
+          "chunk_id": "doc-ram:c2",
+          "snippet": "Target hardware profile (RTX 3050 4 GiB VRAM) cannot safely co-resident-load large context windows when host free memory falls under 3 GiB.",
+          "score": 0.89
+        },
+        {
+          "citation_number": 3,
+          "doc_name": "grounded_citations.md",
+          "document_id": "doc-cite",
+          "chunk_id": "doc-cite:c6",
+          "snippet": "Admission rejections preserve deterministic retrieval results and record admission_outcome in the execution trace.",
+          "score": 0.83
+        }
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "doc-ram:c0",
+          "doc_name": "resource_admission.md",
+          "document_id": "doc-ram",
+          "snippet": "The admission coordinator enforces a strict 3 GiB free RAM floor before invoking qwen3:4b, returning HTTP 503 with resource_rejection_reason.",
+          "score": 0.95,
+          "rank": 1,
+          "dense_score": 0.90,
+          "bm25_score": 15.1,
+          "rrf_score": 0.0329
+        },
+        {
+          "chunk_id": "doc-ram:c2",
+          "doc_name": "resource_admission.md",
+          "document_id": "doc-ram",
+          "snippet": "Target hardware profile (RTX 3050 4 GiB VRAM) cannot safely co-resident-load large context windows when host free memory falls under 3 GiB.",
+          "score": 0.89,
+          "rank": 2,
+          "dense_score": 0.85,
+          "bm25_score": 11.8,
+          "rrf_score": 0.0308
+        },
+        {
+          "chunk_id": "doc-cite:c6",
+          "doc_name": "grounded_citations.md",
+          "document_id": "doc-cite",
+          "snippet": "Admission rejections preserve deterministic retrieval results and record admission_outcome in the execution trace.",
+          "score": 0.83,
+          "rank": 3,
+          "dense_score": 0.79,
+          "bm25_score": 9.3,
+          "rrf_score": 0.0281
+        },
+        {
+          "chunk_id": "doc-arch:c7",
+          "doc_name": "architecture.md",
+          "document_id": "doc-arch",
+          "snippet": "Background embedding jobs yield to interactive query admission checks to avoid memory spikes.",
+          "score": 0.74,
+          "rank": 4,
+          "dense_score": 0.74,
+          "bm25_score": 7.1,
+          "rrf_score": 0.0242
+        }
+      ],
+      "stage_latencies": {
+        "Query": 1.1,
+        "Analysis": 1.8,
+        "Embedding": 12.6,
+        "Dense/BM25": 8.9,
+        "RRF Fusion": 1.4,
+        "Context": 2.7,
+        "Generation": 765.0,
+        "Reflection": null,
+        "Verification": 9.5,
+        "Answer": 1.0
+      },
+      "total_latency_ms": 804,
+      "config_version": "v3_evolved",
+      "retrieval_mode": "hybrid",
+      "strategy": "baseline",
+      "reflection_enabled": false,
+      "timestamp": "2026-11-26T06:45:33Z"
+    },
+    {
+      "id": "run-rrf-fusion",
+      "trace_id": "tr-demo-rrf-03",
+      "query": "How does weighted Reciprocal Rank Fusion combine dense and BM25 rankings?",
+      "answer": "EvoRAG merges float32 cosine similarity rankings and SQLite Okapi BM25 rankings using weighted Reciprocal Rank Fusion with `rrf_k = 60` [1]. Each candidate chunk receives `w_dense / (k + rank_dense) + w_sparse / (k + rank_bm25)`, stabilizing score scales across heterogeneous retrievers [1][2]. Bounded single-cycle reflection then verifies that cited claims match the fused context window [3].",
+      "citations": [
+        {
+          "citation_number": 1,
+          "doc_name": "hybrid_bm25_rrf.md",
+          "document_id": "doc-hybrid",
+          "chunk_id": "doc-hybrid:c0",
+          "snippet": "Weighted RRF fuses exact float32 dense ranks and Okapi BM25 sparse ranks using rrf_k=60 and configurable dense/sparse weights.",
+          "score": 0.97
+        },
+        {
+          "citation_number": 2,
+          "doc_name": "context_budget.md",
+          "document_id": "doc-context",
+          "chunk_id": "doc-context:c2",
+          "snippet": "Fused candidates are deduplicated by chunk_id and packed greedily up to the 4096-token context budget.",
+          "score": 0.88
+        },
+        {
+          "citation_number": 3,
+          "doc_name": "reflection_engine.md",
+          "document_id": "doc-reflect",
+          "chunk_id": "doc-reflect:c1",
+          "snippet": "Single-cycle reflection inspects claim-to-chunk support and issues at most one targeted re-retrieval pass when gaps are detected.",
+          "score": 0.85
+        }
+      ],
+      "retrieved_chunks": [
+        {
+          "chunk_id": "doc-hybrid:c0",
+          "doc_name": "hybrid_bm25_rrf.md",
+          "document_id": "doc-hybrid",
+          "snippet": "Weighted RRF fuses exact float32 dense ranks and Okapi BM25 sparse ranks using rrf_k=60 and configurable dense/sparse weights.",
+          "score": 0.97,
+          "rank": 1,
+          "dense_score": 0.93,
+          "bm25_score": 16.0,
+          "rrf_score": 0.0331
+        },
+        {
+          "chunk_id": "doc-context:c2",
+          "doc_name": "context_budget.md",
+          "document_id": "doc-context",
+          "snippet": "Fused candidates are deduplicated by chunk_id and packed greedily up to the 4096-token context budget.",
+          "score": 0.88,
+          "rank": 2,
+          "dense_score": 0.84,
+          "bm25_score": 11.4,
+          "rrf_score": 0.0301
+        },
+        {
+          "chunk_id": "doc-reflect:c1",
+          "doc_name": "reflection_engine.md",
+          "document_id": "doc-reflect",
+          "snippet": "Single-cycle reflection inspects claim-to-chunk support and issues at most one targeted re-retrieval pass when gaps are detected.",
+          "score": 0.85,
+          "rank": 3,
+          "dense_score": 0.81,
+          "bm25_score": 9.8,
+          "rrf_score": 0.0285
+        },
+        {
+          "chunk_id": "doc-hybrid:c7",
+          "doc_name": "hybrid_bm25_rrf.md",
+          "document_id": "doc-hybrid",
+          "snippet": "When embeddings are unavailable, the retriever degrades gracefully to sparse-only BM25 without failing the request.",
+          "score": 0.76,
+          "rank": 4,
+          "dense_score": 0.75,
+          "bm25_score": 8.0,
+          "rrf_score": 0.0247
+        }
+      ],
+      "stage_latencies": {
+        "Query": 1.3,
+        "Analysis": 2.6,
+        "Embedding": 14.1,
+        "Dense/BM25": 10.2,
+        "RRF Fusion": 1.7,
+        "Context": 3.4,
+        "Generation": 812.0,
+        "Reflection": 214.0,
+        "Verification": 12.1,
+        "Answer": 1.6
+      },
+      "total_latency_ms": 1073,
+      "config_version": "v3_evolved",
+      "retrieval_mode": "hybrid",
+      "strategy": "adaptive",
+      "reflection_enabled": true,
+      "timestamp": "2026-11-26T06:51:04Z"
+    }
+  ],
+  "baseline_vs_evolved": {
+    "question": "What database journal mode does EvoRAG use and why?",
+    "baseline": {
+      "version": "v0",
+      "label": "v0 Baseline",
+      "answer": "EvoRAG uses SQLite in WAL mode so reads and writes can happen concurrently without locking the database during indexing [1].",
+      "citations_count": 1,
+      "metrics": {
+        "citation_coverage": 0.67,
+        "groundedness": 0.74,
+        "latency_ms": 1420,
+        "answer_quality": 0.71
+      }
+    },
+    "evolved": {
+      "version": "v3",
+      "label": "v3 Evolved",
+      "answer": "EvoRAG configures SQLite with Write-Ahead Logging (WAL) journal mode (`PRAGMA journal_mode=WAL`) paired with `synchronous=NORMAL` [1]. This allows concurrent readers during background ingestion and embedding jobs without blocking query-time retrieval [1][2]. Atomic revision publication commits document chunks and inverted BM25 postings in a single WAL transaction so readers never observe partial document states [2][3].",
+      "citations_count": 3,
+      "metrics": {
+        "citation_coverage": 0.97,
+        "groundedness": 0.95,
+        "latency_ms": 842,
+        "answer_quality": 0.93
+      }
+    }
+  },
+  "rsi_cycle_history": [
+    {
+      "cycle": 0,
+      "version_id": "v0_baseline",
+      "score": 0.71,
+      "label": "Baseline (rrf_k=60, top_k=5)",
+      "status": "baseline",
+      "timestamp": "2026-11-24T18:00:00Z"
+    },
+    {
+      "cycle": 1,
+      "version_id": "v1_rrf_tune",
+      "score": 0.78,
+      "label": "Weighted RRF (0.65 / 0.35)",
+      "status": "promoted",
+      "timestamp": "2026-11-25T02:15:00Z"
+    },
+    {
+      "cycle": 2,
+      "version_id": "cand_bm25_02",
+      "score": 0.66,
+      "label": "Sparse-heavy k1=1.8 (rejected)",
+      "status": "rejected",
+      "timestamp": "2026-11-25T08:40:00Z"
+    },
+    {
+      "cycle": 3,
+      "version_id": "v2_ctx_dedup",
+      "score": 0.85,
+      "label": "Span-aware context dedup",
+      "status": "promoted",
+      "timestamp": "2026-11-25T14:20:00Z"
+    },
+    {
+      "cycle": 4,
+      "version_id": "v3_evolved",
+      "score": 0.93,
+      "label": "Adaptive top_k + strict citation gate",
+      "status": "incumbent",
+      "timestamp": "2026-11-26T01:05:00Z"
+    },
+    {
+      "cycle": 5,
+      "version_id": "v3_verify_hold",
+      "score": 0.93,
+      "label": "Stability holdout check",
+      "status": "incumbent",
+      "timestamp": "2026-11-26T06:00:00Z"
+    }
+  ]
+}

@@ -396,3 +396,88 @@ export interface CrossViewNavigationTarget {
   traceId?: string;
   nodeId?: string;
 }
+
+export interface DemoCitation {
+  citation_number: number;
+  doc_name: string;
+  document_id: string;
+  chunk_id: string;
+  snippet: string;
+  score: number;
+}
+
+export interface DemoRetrievedChunk {
+  chunk_id: string;
+  doc_name: string;
+  document_id: string;
+  snippet: string;
+  score: number;
+  rank: number;
+  dense_score: number | null;
+  bm25_score: number | null;
+  rrf_score: number | null;
+}
+
+export type DemoStageKey =
+  | "Query"
+  | "Analysis"
+  | "Embedding"
+  | "Dense/BM25"
+  | "RRF Fusion"
+  | "Context"
+  | "Generation"
+  | "Reflection"
+  | "Verification"
+  | "Answer";
+
+export interface DemoRecordedRun {
+  id: string;
+  trace_id: string;
+  query: string;
+  answer: string;
+  citations: DemoCitation[];
+  retrieved_chunks: DemoRetrievedChunk[];
+  stage_latencies: Record<DemoStageKey, number | null>;
+  total_latency_ms: number;
+  config_version: string;
+  retrieval_mode: "hybrid" | "sparse" | "dense";
+  strategy: "baseline" | "adaptive";
+  reflection_enabled: boolean;
+  timestamp: string;
+}
+
+export interface DemoComparisonMetrics {
+  citation_coverage: number;
+  groundedness: number;
+  latency_ms: number;
+  answer_quality: number;
+}
+
+export interface DemoComparisonVariant {
+  version: string;
+  label: string;
+  answer: string;
+  citations_count: number;
+  metrics: DemoComparisonMetrics;
+}
+
+export interface DemoBaselineVsEvolved {
+  question: string;
+  baseline: DemoComparisonVariant;
+  evolved: DemoComparisonVariant;
+}
+
+export interface DemoRSICyclePoint {
+  cycle: number;
+  version_id: string;
+  score: number;
+  label: string;
+  status: "baseline" | "promoted" | "rejected" | "incumbent";
+  timestamp: string;
+}
+
+export interface DemoDataset {
+  runs: DemoRecordedRun[];
+  baseline_vs_evolved: DemoBaselineVsEvolved;
+  rsi_cycle_history: DemoRSICyclePoint[];
+}
